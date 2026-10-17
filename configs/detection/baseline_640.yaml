@@ -1,0 +1,26 @@
+project:
+  name: baseline_detection_640
+  output_dir: runs/detection
+
+data:
+  root: data/detection/processed
+  image_size: 640
+
+class_names:
+  - coconut
+
+models:
+  - yolov5s
+  - yolov8
+  - faster_rcnn
+
+training:
+  epochs: 50
+  batch_size: 8
+
+evaluation:
+  metrics:
+    - precision
+    - recall
+    - map50
+    - map50_95

@@ -1,0 +1,53 @@
+# ==========================
+# Python
+# ==========================
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+
+# ==========================
+# Virtual environments
+# ==========================
+.venv/
+venv/
+env/
+
+# ==========================
+# Dataset
+# ==========================
+data/*
+!data/README.md
+
+# Old dataset folders
+data_do_an_coconut_v2/
+data_coconut_v2_split_grouped/
+
+# ==========================
+# Training outputs
+# ==========================
+runs/
+checkpoints/
+weights/
+
+*.pth
+*.pt
+*.ckpt
+
+# ==========================
+# IDE
+# ==========================
+.vscode/
+.idea/
+
+# ==========================
+# OS
+# ==========================
+.DS_Store
+Thumbs.db
+
+# ==========================
+# Logs / cache
+# ==========================
+*.log
+.cache/

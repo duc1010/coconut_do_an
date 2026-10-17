@@ -1,0 +1,32 @@
+video:
+  input: demo/uav.mp4
+  output: outputs/result.mp4
+
+detector:
+  type: yolo
+  weights: runs/detection/final/best.pt
+  confidence: 0.25
+  iou: 0.45
+
+tracker:
+  type: deepsort
+  max_age: 30
+  n_init: 3
+
+classifier:
+  model_name: resnet50
+  weights: runs/classification/resnet50_final_768/resnet50/best_model.pth
+  classes: runs/classification/resnet50_final_768/resnet50/classes.json
+  image_size: 768
+
+voting:
+  window_size: 5
+  min_observations: 3
+
+reid:
+  enabled: false
+  similarity_threshold: 0.85
+
+device:
+  torch: cuda
+  yolo: 0
