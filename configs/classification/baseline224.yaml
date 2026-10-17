@@ -1,9 +1,9 @@
 project:
-  name: baseline_3_models
+  name: baseline_3_models_patience12
   output_dir: runs
 
 data:
-  root: data/processed/coconut_v2_split_grouped
+  root: data/classification/processed/coconut_v2_split_grouped
   image_size: 224
   batch_size: 8
   num_workers: 0
