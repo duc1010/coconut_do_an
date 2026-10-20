@@ -1,0 +1,44 @@
+project:
+  name: detection_baseline_768
+  output_dir: runs/detection
+
+data:
+  yaml: configs/detection/coconut.yaml
+  root: data/detection/processed
+  image_size: 768
+
+models:
+  - yolov5s
+  - yolov8s
+  - fasterrcnn_resnet50_fpn
+
+training:
+  epochs: 50
+  seed: 42
+  resume: false
+
+early_stopping:
+  patience: 10
+  min_delta: 0.0001
+
+checkpoint:
+  save_every: 5
+
+evaluation:
+  confidence_threshold: 0.25
+  iou_threshold: 0.50
+  inference_confidence: 0.001
+  max_detections: 3000
+
+yolov5:
+  batch_size: 16
+
+yolov8:
+  batch_size: 16
+
+faster_rcnn:
+  batch_size: 4
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  num_workers: 4
+  amp: true
