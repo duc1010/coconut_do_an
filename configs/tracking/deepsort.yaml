@@ -1,0 +1,20 @@
+detector:
+  weights: models/detection/yolov8s_best.pt
+  imgsz: 768
+  conf: 0.25
+  iou: 0.50
+  class_id: 0
+
+deepsort:
+  max_age: 30
+  n_init: 3
+  max_iou_distance: 0.7
+  max_cosine_distance: 0.2
+  nn_budget: 100
+
+video:
+  input: data/videos/test_uav.mp4
+  output: outputs/tracking/result.mp4
+
+results:
+  csv: outputs/tracking/tracks.csv
