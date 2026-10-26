@@ -7,3 +7,12 @@ matplotlib
 Pillow
 PyYAML
 tqdm
+
+# Object Detection - YOLOv8
+ultralytics==8.4.178
+
+# Video processing
+opencv-python==5.0.0.93
+
+# Object Tracking - DeepSORT
+deep-sort-realtime==1.3.2
