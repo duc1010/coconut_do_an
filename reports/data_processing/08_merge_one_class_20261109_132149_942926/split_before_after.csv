@@ -1,0 +1,4 @@
+﻿split,images_before,images_after,labels_before,labels_after,bbox_before,bbox_after,bbox_removed,empty_labels_before,empty_labels_after
+train,1325,1325,1325,1325,12599,12599,0,0,0
+val,180,180,180,180,1623,1623,0,0,0
+test,180,180,180,180,1623,1623,0,0,0

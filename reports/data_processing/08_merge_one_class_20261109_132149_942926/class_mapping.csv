@@ -1,0 +1,4 @@
+﻿old_class_id,old_class_name,new_class_id,new_class_name,reason
+0,dua_can_thu_hoach,0,coconut_object,Explicit 3-to-1 merge; includes flowers
+1,dua_non,0,coconut_object,Explicit 3-to-1 merge; includes flowers
+2,hoa_dua,0,coconut_object,Explicit 3-to-1 merge; includes flowers

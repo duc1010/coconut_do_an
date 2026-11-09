@@ -1,0 +1,228 @@
+COCONUT DETECTION PROJECT — STEP 2 (B2)
+DATASET QUALITY ASSESSMENT: TIÊU CHÍ, NGƯỠNG VÀ GIẢI TRÌNH
+Ngày tổng hợp: 09/11/2026
+
+Nguồn thực thi:
+  scripts/detection/step02_quality_assessment.py
+  reports/data_processing/02_quality_assessment/audit_settings.json
+Nguồn số liệu: Kết quả Terminal B2 do nhóm cung cấp (RAW 1.214 ảnh).
+
+QUAN TRỌNG:
+- B2 chỉ KIỂM TRA VÀ GẮN CỜ (READ-ONLY), không sửa/xóa ảnh hoặc label.
+- Ngưỡng dưới đây lấy từ biến SETTINGS của script B2, do nhóm thiết lập
+  làm tiêu chí sàng lọc. Đây không phải quy định/chứng nhận bắt buộc của YOLO.
+- Phân biệt (A) lỗi cấu trúc xác định bằng quy tắc và (B) dấu hiệu bất thường
+  chỉ là ứng viên cần kiểm tra ảnh trực quan ở B3.
+
+======================================================================
+I. PHẠM VI KIỂM TRA
+======================================================================
+Đầu vào:
+  data/detection/raw/images
+  data/detection/raw/labels
+  data/detection/raw/data.yaml
+
+Tại thời điểm B2:
+  1.214 file ảnh; 1.214 file TXT.
+  3 class gốc: 0 dua_can_thu_hoach; 1 dua_non; 2 hoa_dua.
+  Định dạng bbox kỳ vọng: class_id x_center y_center width height.
+  Bốn tọa độ phải chuẩn hóa theo chiều rộng/cao của ảnh (YOLO 0..1).
+
+======================================================================
+II. NHÓM A — LỖI CẤU TRÚC ANNOTATION (CONFIRMED STRUCTURAL ISSUES)
+======================================================================
+A1. Ghép ảnh và nhãn
+  - Thiếu file TXT có cùng stem với ảnh: missing_label_file.
+  - TXT không có ảnh tương ứng: orphan_label_file.
+  - Nhiều file ảnh/nhãn có cùng stem: duplicate_*_filename_stem.
+  - Ảnh không giải mã được: image_decode_error.
+
+A2. Kiểm tra từng dòng nhãn
+  - Class ID phải là số nguyên ghi đúng dạng và thuộc 0..(nc-1).
+  - Mỗi dòng bbox đúng 5 trường: 1 class ID + 4 tọa độ.
+  - Tọa độ phải là số hữu hạn (không NaN hoặc vô cực).
+  - Width > 0 và Height > 0.
+  - Tâm, width và height phải thuộc khoảng [0,1].
+  - Góc bbox tính từ tâm:
+      x1 = x_center - width/2
+      y1 = y_center - height/2
+      x2 = x_center + width/2
+      y2 = y_center + height/2
+    Hộp không được vượt ngoài ảnh. Code dùng sai số kiểm tra góc ±1e-6
+    để tránh đánh dấu những sai số số thực rất nhỏ.
+  - Bbox hoàn toàn nằm ngoài ảnh bị ghi nhận riêng.
+  - Nếu dòng chứa số tọa độ chẵn >= 6 (từ 3 đỉnh trở lên), code đánh dấu
+    polygon_in_detection_dataset vì không đúng định dạng bbox detection.
+
+Kết quả thực tế B2:
+  bbox_crosses_image_boundary       : 59 lượt
+  non_positive_bbox_size           :  2 lượt
+  polygon_in_detection_dataset     :  2 lượt
+  ------------------------------------------------
+  Tổng lượt lỗi cấu trúc           : 63 lượt
+  Số ảnh có ít nhất 1 lỗi          : 49 ảnh
+
+Giải thích: 63 là số BẢN GHI LỖI, KHÔNG PHẢI 63 ảnh khác nhau.
+Một ảnh có thể chứa nhiều bbox sai nên bị ghi nhiều lượt.
+
+======================================================================
+III. NHÓM B — CỜ CHẤT LƯỢNG ẢNH (QUALITY REVIEW FLAGS)
+======================================================================
+Quy trình tính: đọc ảnh, chuyển grayscale, thu nhỏ tối đa 512×512 pixel
+(giữ tỷ lệ khung hình) rồi tính các chỉ số trên ảnh xám 0..255.
+Đây là chỉ số sàng lọc, không thay cho việc xem trực quan.
+
+B1. possible_blur
+    Chỉ số: Laplacian Variance < 20.0
+    Ý nghĩa: mức biến thiên biên thấp, ảnh có khả năng bị nhòe/mất nét.
+    Hạn chế: ảnh ít chi tiết tự nhiên cũng có thể bị gắn cờ mờ.
+
+B2. possible_noise_or_texture
+    Chỉ số: Mean Absolute Residual so với Median Filter 3×3 > 16.0
+    Ý nghĩa: ảnh có nhiều dao động cục bộ, có thể là nhiễu.
+    Hạn chế: vân lá/dừa/phông nền nhiều chi tiết cũng làm chỉ số cao.
+
+B3. possibly_too_dark
+    Chỉ số: Mean Luminance < 55.0 trên thang 0..255.
+
+B4. possibly_too_bright
+    Chỉ số: Mean Luminance > 205.0 trên thang 0..255.
+
+B5. heavy_highlight_clipping
+    Chỉ số: Tỷ lệ pixel grayscale >= 250 chiếm > 30% tổng pixel.
+    Ý nghĩa: vùng sáng gần bão hòa chiếm nhiều diện tích.
+
+B6. heavy_shadow_clipping
+    Chỉ số: Tỷ lệ pixel grayscale <= 5 chiếm > 30% tổng pixel.
+    Ý nghĩa: vùng tối gần đen chiếm nhiều diện tích.
+
+Kết quả B2:
+  58 bản ghi cờ chất lượng trên 38 ảnh.
+  ĐÂY KHÔNG PHẢI 58 lỗi ảnh đã xác nhận.
+  Theo quyết định review B3, nhóm GIỮ các ảnh có cờ chất lượng
+  vì chưa xác nhận chúng quá kém để phải loại bỏ.
+
+======================================================================
+IV. NHÓM C — CỜ BBOX BẤT THƯỜNG (BBOX OUTLIER FLAGS)
+======================================================================
+Với w, h chuẩn hóa theo kích thước ảnh:
+
+C1. very_small_bbox
+    area_ratio = w × h < 0.0001 (nhỏ hơn 0,01% diện tích ảnh).
+
+C2. very_large_bbox
+    area_ratio = w × h > 0.60 (lớn hơn 60% diện tích ảnh).
+
+C3. extreme_bbox_aspect
+    aspect_ratio = max(w/h, h/w) > 5.0.
+
+C4. high_same_class_overlap
+    Hai bbox cùng class có IoU > 0.90.
+    IoU = diện tích giao / diện tích hợp của hai bbox.
+
+Kết quả B2:
+  32 bản ghi cờ bbox trên 31 ảnh.
+
+LƯU Ý QUAN TRỌNG: bbox lớn không mặc định sai. Hoa dừa có thể được chụp
+cận cảnh, khiến bbox phủ gần toàn bộ ảnh. Nhóm đã review B3 và giữ lại
+các bbox hoa dừa lớn khi chúng phản ánh đúng đối tượng trên ảnh.
+
+======================================================================
+V. NHÓM D — ẢNH TRÙNG / NGHI TRÙNG
+======================================================================
+D1. Exact duplicate
+    SHA-256 trên file ảnh; hai file trùng hàm băm được nhóm vào
+    danh sách duplicate hoàn toàn theo nội dung byte.
+
+D2. Near duplicate
+    Perceptual Hash (pHash) 64 bit từ ảnh grayscale.
+    Tính Hamming Distance = số bit khác nhau giữa hai pHash.
+    Nếu distance <= 4: gắn cờ là CẶP NGHI TRÙNG.
+
+Kết quả B2:
+  0 nhóm exact duplicate.
+  29 cặp near-duplicate ứng viên.
+
+KHÔNG tự động xóa cả 29 cặp. Một ảnh có thể thuộc nhiều cặp và ảnh
+giống nhau về bố cục vẫn có thể mang nhãn khác nhau hoặc nội dung hữu ích.
+B3 xem ảnh, B4 chọn ảnh giữ/loại và lưu lý do quyết định.
+
+======================================================================
+VI. KẾT QUẢ B2 VÀ CÁC BƯỚC SAU
+======================================================================
+B2 trên tập RAW 1.214 ảnh:
+  - Lỗi cấu trúc        : 63 lượt trên 49 ảnh.
+  - Cờ chất lượng       : 58 lượt trên 38 ảnh.
+  - Cờ bbox             : 32 lượt trên 31 ảnh.
+  - Near-duplicate      : 29 cặp.
+  - Exact-duplicate     : 0 nhóm.
+
+B3 review trực quan: tổng 182 lượt trường hợp (63 + 58 + 32 + 29).
+  Đây là số TRƯỜNG HỢP REVIEW, không phải 182 ảnh khác nhau.
+
+B4 áp dụng sau review:
+  - 1.214 -> 1.200 ảnh (loại 14 ảnh nghi trùng đã được quyết định).
+  - 10.961 -> 10.867 bbox hợp lệ.
+  - 60 thao tác FIX_BBOX; 6 thao tác REMOVE_BBOX.
+  - B2 ghi 59 cờ vượt biên; B4 có thêm một tình huống sai số biên
+    được phát hiện lúc chuẩn hóa nên có tổng 60 thao tác sửa.
+  - B4 lưu log thay đổi từng trường hợp và bản nguồn vẫn được giữ nguyên.
+
+Lưu ý: B8 của dự án sau này gộp 3 class thành một class, kể cả hoa dừa.
+Nếu dùng detector B8 để đếm QUẢ dừa, cần phân biệt hoa dừa ở bước sau;
+không được diễn giải số detection 1 class là số quả dừa thuần túy.
+
+======================================================================
+VII. CÂU HỎI HỘI ĐỒNG CÓ THỂ ĐẶT
+======================================================================
+Q1. Tại sao dùng Laplacian Variance < 20 để xác định ảnh mờ?
+    Đây là ngưỡng heuristic do nhóm cấu hình nhằm sàng lọc ảnh cần xem.
+    Chỉ số phụ thuộc nội dung/kích thước ảnh; không tự xóa theo ngưỡng.
+
+Q2. Có phải cứ bbox lớn hơn 60% ảnh là sai?
+    Không. Cảnh cận hoa dừa có bbox lớn hợp lý. Đây chỉ là cờ review.
+
+Q3. Tại sao 63 lượt lỗi nhưng 49 ảnh?
+    Một ảnh có thể mang nhiều dòng annotation lỗi.
+
+Q4. Tại sao không xóa mọi ảnh mờ/thiếu sáng?
+    Chỉ số ảnh không đủ chứng minh mẫu vô dụng. Nhóm đã xem trực quan,
+    giữ trường hợp vẫn có đối tượng nhận dạng được và ghi quyết định.
+
+Q5. Tại sao chỉ loại 14 ảnh trong khi có 29 cặp nghi trùng?
+    Số cặp không bằng số ảnh cần xóa. Các cặp có thể chung một ảnh;
+    còn phải xét nhãn và chất lượng ảnh trước khi chọn ảnh giữ lại.
+
+Q6. Những ngưỡng này có phải chuẩn chung bắt buộc không?
+    Không. Đây là ngưỡng nội bộ cho quality audit, được lưu cùng code,
+    CSV và PNG. Muốn chứng minh tối ưu cần thêm thử nghiệm nhạy ngưỡng
+    hoặc so sánh tác động tới hiệu năng mô hình.
+
+Q7. Tại sao sau cleaning còn 10.867 thay vì 10.961 bbox?
+    B4 đồng thời sửa tọa độ, loại các bbox bị quyết định xóa và loại
+    một số ảnh trùng cùng toàn bộ nhãn của chúng. Việc sửa tọa độ không
+    tự làm tăng/giảm số bbox. Đối chiếu chính xác ở B4 logs.
+
+======================================================================
+VIII. FILE MINH CHỨNG NÊN LƯU TRÊN DRIVE
+======================================================================
+1) reports/data_processing/02_quality_assessment/audit_settings.json
+   -> Bản gốc các ngưỡng lấy trực tiếp từ code.
+2) reports/data_processing/02_quality_assessment/issue_types.csv
+   -> Số lượt lỗi cấu trúc từng loại.
+3) reports/data_processing/02_quality_assessment/quality_overview.png
+   -> Biểu đồ đánh giá chất lượng tổng quan.
+4) reports/data_processing/02_quality_assessment/annotation_errors.png
+   -> Biểu đồ lỗi annotation.
+5) reports/data_processing/04_cleaning_*/review_case_dispositions.csv
+   -> Quyết định xử lý sau manual review.
+6) reports/data_processing/04_cleaning_*/bbox_changes.csv
+   -> Thay đổi từng bbox trong B4.
+7) File TXT này -> Thuyết minh tiêu chí, giải thích và câu hỏi bảo vệ.
+
+Gợi ý lưu Drive:
+  dataset/detection/03_DATA_PROCESSING_REPORT/02_Statistics_CSV/
+    B2_Dataset_Quality_Criteria_And_Defense_Notes.txt
+
+KẾT LUẬN: B2 đánh giá bằng các kiểm tra có thể lặp lại và ngưỡng minh bạch;
+B3 xác minh ứng viên lỗi bằng ảnh; B4 lưu từng quyết định và bản ghi sửa/xóa.

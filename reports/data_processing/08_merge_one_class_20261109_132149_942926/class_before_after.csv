@@ -1,0 +1,13 @@
+﻿split,original_class_id,original_class_name,bbox_before,merged_class_id,merged_class_name,bbox_contributed_to_merged_class
+train,0,dua_can_thu_hoach,8823,0,coconut_object,8823
+train,1,dua_non,3452,0,coconut_object,3452
+train,2,hoa_dua,324,0,coconut_object,324
+train,ALL,TOTAL,12599,0,coconut_object,12599
+val,0,dua_can_thu_hoach,1276,0,coconut_object,1276
+val,1,dua_non,330,0,coconut_object,330
+val,2,hoa_dua,17,0,coconut_object,17
+val,ALL,TOTAL,1623,0,coconut_object,1623
+test,0,dua_can_thu_hoach,1274,0,coconut_object,1274
+test,1,dua_non,333,0,coconut_object,333
+test,2,hoa_dua,16,0,coconut_object,16
+test,ALL,TOTAL,1623,0,coconut_object,1623
