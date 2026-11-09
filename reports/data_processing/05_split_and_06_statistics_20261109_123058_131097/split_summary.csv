@@ -1,0 +1,5 @@
+﻿split,images,labels,boxes,image_ratio,related_groups
+train,840,840,7621,0.700000,831
+val,180,180,1623,0.150000,179
+test,180,180,1623,0.150000,178
+TOTAL,1200,1200,10867,1.000000,1188

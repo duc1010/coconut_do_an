@@ -1,0 +1,4 @@
+﻿issue,count
+bbox_crosses_image_boundary,59
+non_positive_bbox_size,2
+polygon_in_detection_dataset,2

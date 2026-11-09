@@ -1,0 +1,11 @@
+﻿metric,value
+image_files,1214
+label_files,1214
+images_with_matching_label_file,1214
+images_without_label_file,0
+label_files_without_image,0
+nonempty_annotation_rows_for_images,10965
+yolo_bbox_format_rows_for_images,10963
+non_bbox_format_rows_for_images,2
+bbox_rows_with_class_outside_yaml,0
+number_of_classes,3

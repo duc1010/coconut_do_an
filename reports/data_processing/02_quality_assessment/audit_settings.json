@@ -1,0 +1,12 @@
+{
+  "near_duplicate_phash_hamming": 4,
+  "blur_laplacian_variance_below": 20.0,
+  "possible_noise_residual_above": 16.0,
+  "possible_dark_mean_below": 55.0,
+  "possible_bright_mean_above": 205.0,
+  "clipped_pixel_fraction_above": 0.3,
+  "very_small_bbox_area_below": 0.0001,
+  "very_large_bbox_area_above": 0.6,
+  "extreme_bbox_aspect_above": 5.0,
+  "same_class_overlap_iou_above": 0.9
+}

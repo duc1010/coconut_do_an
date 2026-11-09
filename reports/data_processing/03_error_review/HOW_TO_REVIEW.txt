@@ -1,0 +1,9 @@
+B3 RAW QUALITY REVIEW - DO NOT EDIT RAW
+
+1) Open contact_sheet_*.png for an overview.
+2) Open corresponding folders for full-resolution annotated previews.
+3) Update review_decisions.csv decision from PENDING to one of:
+   KEEP, FIX_BBOX, REMOVE_BBOX, REMOVE_IMAGE, KEEP_A, KEEP_B, KEEP_BOTH.
+4) For duplicate pairs: keep both if they genuinely provide different views.
+5) A large flower bbox due to close-up is not automatically wrong.
+6) Do not execute B4 until the decisions are reviewed.

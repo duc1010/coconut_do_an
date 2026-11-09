@@ -1,0 +1,11 @@
+﻿metric,value
+image_files,1214
+label_txt_files,1214
+confirmed_issue_records,63
+images_with_confirmed_issues,49
+quality_flag_records,58
+images_with_quality_flags,38
+bbox_outlier_flag_records,32
+images_with_bbox_outlier_flags,31
+exact_duplicate_groups,0
+near_duplicate_candidate_pairs,29

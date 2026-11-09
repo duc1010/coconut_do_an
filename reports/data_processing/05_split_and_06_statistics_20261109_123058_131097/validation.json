@@ -1,0 +1,71 @@
+{
+  "status": "PASS",
+  "source_clean": "data\\detection\\processed\\data_clean",
+  "b4_report": "reports\\data_processing\\04_cleaning_20261109_122029_462692",
+  "output": "data\\detection\\processed\\dataset_split",
+  "report": "reports\\data_processing\\05_split_and_06_statistics_20261109_123058_131097",
+  "seed": 42,
+  "fractions": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "images_before_and_after": 1200,
+  "boxes_before_and_after": 10867,
+  "related_groups": 1188,
+  "images_in_multi_image_groups": 22,
+  "known_related_images_split_across_sets": 0,
+  "class_names": [
+    "dua_can_thu_hoach",
+    "dua_non",
+    "hoa_dua"
+  ],
+  "audited": {
+    "train": {
+      "images": 840,
+      "labels": 840,
+      "boxes": 7621,
+      "box_counts": {
+        "0": 5974,
+        "1": 1566,
+        "2": 81
+      },
+      "image_class_counts": {
+        "0": 773,
+        "1": 305,
+        "2": 72
+      }
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "box_counts": {
+        "0": 1276,
+        "2": 17,
+        "1": 330
+      },
+      "image_class_counts": {
+        "0": 167,
+        "2": 15,
+        "1": 66
+      }
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "box_counts": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "image_class_counts": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      }
+    }
+  },
+  "limitations": "Known near-duplicates and same-source filename variants are grouped. Unknown same-tree images cannot be identified from YOLO labels alone."
+}

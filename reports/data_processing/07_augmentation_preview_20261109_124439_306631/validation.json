@@ -1,0 +1,115 @@
+{
+  "status": "PASS",
+  "mode": "DRY_RUN",
+  "source": "C:\\coconut_do_an\\data\\detection\\processed\\dataset_split",
+  "output": null,
+  "report": "C:\\coconut_do_an\\reports\\data_processing\\07_augmentation_preview_20261109_124439_306631",
+  "seed": 42,
+  "flower_copies_per_qualifying_train_image": 3,
+  "young_copies_per_qualifying_train_image_without_flowers": 1,
+  "augmented_images": 485,
+  "augmented_flower_images": 216,
+  "augmented_young_images": 269,
+  "before": {
+    "train": {
+      "images": 840,
+      "labels": 840,
+      "boxes": 7621,
+      "class_boxes": {
+        "0": 5974,
+        "1": 1566,
+        "2": 81
+      },
+      "class_images": {
+        "0": 773,
+        "1": 305,
+        "2": 72
+      }
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1276,
+        "1": 330,
+        "2": 17
+      },
+      "class_images": {
+        "0": 167,
+        "1": 66,
+        "2": 15
+      }
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "class_images": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      }
+    }
+  },
+  "after": {
+    "train": {
+      "images": 1325,
+      "labels": 1325,
+      "boxes": 12599,
+      "class_boxes": {
+        "0": 8823,
+        "1": 3452,
+        "2": 324
+      },
+      "class_images": {
+        "0": 1145,
+        "1": 682,
+        "2": 288
+      }
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1276,
+        "1": 330,
+        "2": 17
+      },
+      "class_images": {
+        "0": 167,
+        "1": 66,
+        "2": 15
+      }
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "class_images": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      }
+    }
+  },
+  "bbox_dropped": 0,
+  "bbox_change_due_to_geometry_only": false,
+  "notes": [
+    "Only TRAIN is augmented",
+    "VAL/TEST copy remains byte-identical",
+    "Original B5/B6 and RAW are not modified",
+    "If YOLO training uses default online augmentation, reduce it to avoid over-augmentation"
+  ]
+}

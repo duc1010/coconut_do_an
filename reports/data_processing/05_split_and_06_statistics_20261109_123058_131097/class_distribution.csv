@@ -1,0 +1,10 @@
+﻿split,class_id,class_name,boxes,images_containing_class,share_of_class_boxes,share_within_split
+train,0,dua_can_thu_hoach,5974,773,0.700845,0.783887
+train,1,dua_non,1566,305,0.702557,0.205485
+train,2,hoa_dua,81,72,0.710526,0.010629
+val,0,dua_can_thu_hoach,1276,167,0.149695,0.786198
+val,1,dua_non,330,66,0.148048,0.203327
+val,2,hoa_dua,17,15,0.149123,0.010474
+test,0,dua_can_thu_hoach,1274,165,0.149460,0.784966
+test,1,dua_non,333,66,0.149394,0.205176
+test,2,hoa_dua,16,16,0.140351,0.009858

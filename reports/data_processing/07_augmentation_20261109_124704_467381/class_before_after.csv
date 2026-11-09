@@ -1,0 +1,10 @@
+﻿split,class_id,class_name,boxes_before,boxes_after,images_with_class_before,images_with_class_after,boxes_added
+train,0,dua_can_thu_hoach,5974,8823,773,1145,2849
+train,1,dua_non,1566,3452,305,682,1886
+train,2,hoa_dua,81,324,72,288,243
+val,0,dua_can_thu_hoach,1276,1276,167,167,0
+val,1,dua_non,330,330,66,66,0
+val,2,hoa_dua,17,17,15,15,0
+test,0,dua_can_thu_hoach,1274,1274,165,165,0
+test,1,dua_non,333,333,66,66,0
+test,2,hoa_dua,16,16,16,16,0

@@ -1,0 +1,29 @@
+{
+  "mode": "DRY_RUN",
+  "raw_dataset_untouched": true,
+  "raw_image_count": 1214,
+  "planned_clean_image_count": 1200,
+  "raw_valid_yolo_bbox_count": 10961,
+  "planned_clean_bbox_count": 10867,
+  "cleaned_label_rows_count": 10867,
+  "bbox_actions": {
+    "FIX_BBOX": 60,
+    "REMOVE_BBOX": 6
+  },
+  "duplicate_actions": {
+    "KEEP": 24,
+    "KEEP_PROTECT_LABELS": 12,
+    "REMOVE_IMAGE": 14
+  },
+  "removed_images_with_no_remaining_bbox": 0,
+  "tiny_harvest_area_fraction": 0.0001,
+  "tiny_harvest_min_side_pixels": 10,
+  "class_names": [
+    "dua_can_thu_hoach",
+    "dua_non",
+    "hoa_dua"
+  ],
+  "report_dir": "reports\\data_processing\\04_cleaning_preview_20261109_121745_379505",
+  "clean_dir": null,
+  "notes": "All B3 cases logged in review_case_dispositions.csv; individual edits in bbox_changes.csv and duplicate_decisions.csv. Class imbalance may change."
+}
