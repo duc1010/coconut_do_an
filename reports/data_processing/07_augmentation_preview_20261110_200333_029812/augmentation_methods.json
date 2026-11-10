@@ -1,0 +1,61 @@
+{
+  "method": "class-prioritized whole-image offline augmentation",
+  "selection_priority": [
+    "hoa_dua",
+    "dua_non"
+  ],
+  "flower_priority_rule": "If TRAIN image contains hoa_dua, generate flower_copies variants irrespective of other classes",
+  "young_priority_rule": "Otherwise, choose TRAIN image containing dua_non only if mature bbox count is at most --young-max-mature-boxes",
+  "mature_only_rule": "TRAIN image with only dua_can_thu_hoach generates zero variants",
+  "multi_class_rule": "Keep and transform every original bbox, including mature coconuts co-occurring with target classes",
+  "flower_variant_methods": [
+    "mirror_color",
+    "mild_rotation",
+    "exposure_variation",
+    "mild_zoom",
+    "mirror_rotation",
+    "color_temperature_gamma"
+  ],
+  "operations": {
+    "horizontal_flip": "Applied to mirror_color and mirror_rotation variations",
+    "rotation_degrees": "3..8 degrees random sign for rotation variations; skipped if any bbox leaves image",
+    "zoom_scale": "1.02..1.07 for mild_zoom; skipped if any bbox leaves image",
+    "brightness_factor": [
+      0.82,
+      1.18
+    ],
+    "contrast_factor": [
+      0.86,
+      1.14
+    ],
+    "saturation_factor": [
+      0.86,
+      1.14
+    ],
+    "color_temperature_rgb_gain": "Mild warm/cool R/B channel adjustment",
+    "gamma": [
+      0.9,
+      1.1
+    ],
+    "sharpness": [
+      0.9,
+      1.12
+    ]
+  },
+  "not_used": [
+    "vertical flip",
+    "mosaic",
+    "copy-paste",
+    "synthetic blur",
+    "synthetic noise",
+    "random crop"
+  ],
+  "geometry_fallback": "If any bbox would exit canvas, use no rotation and no zoom; still apply flip and color adjustments",
+  "annotation_guarantee": "Every box retained; class ids unchanged; transforms synchronized with entire image",
+  "scope": "TRAIN generated samples only; original TRAIN and entire VAL/TEST copied byte-identically",
+  "randomness": "Deterministic per source image and variant using --seed",
+  "flower_copies": 6,
+  "young_copies": 1,
+  "young_max_mature_boxes": 1,
+  "seed": 42
+}

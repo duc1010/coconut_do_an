@@ -1,4 +1,0 @@
-﻿split,images_before,images_after,boxes_before,boxes_after,generated_images
-train,840,1325,7621,12599,485
-val,180,180,1623,1623,0
-test,180,180,1623,1623,0

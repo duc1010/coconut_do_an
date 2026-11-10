@@ -1,4 +1,4 @@
-"""B7 - Class-aware offline augmentation for Coconut YOLO detection.
+"""B7 - Reviewable, minority-class-prioritized TRAIN-only augmentation.
 
 Put this file at scripts/detection/step07_augment_train.py in your project.
 
@@ -7,6 +7,10 @@ Apply:   python -m scripts.detection.step07_augment_train --apply
 
 Only TRAIN images are augmented. Originals and VAL/TEST are copied unchanged.
 All generated YOLO boxes undergo the same geometric transformations as images.
+Priority: images with hoa_dua, then images with dua_non (without hoa_dua).
+All flower images qualify, even when mature or young coconuts co-occur.
+Young images qualify when mature boxes are absent or extremely few.
+Mature-only images are never selected. All co-occurring boxes remain labeled.
 Requires: pillow, matplotlib, numpy (already installed in user's .venv).
 """
 
@@ -31,6 +35,35 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 SPLITS = ("train", "val", "test")
 CLASSES_TO_AUGMENT = ("hoa_dua", "dua_non")
+FLOWER_VARIANT_METHODS = (
+    "mirror_color", "mild_rotation", "exposure_variation",
+    "mild_zoom", "mirror_rotation", "color_temperature_gamma",
+)
+AUGMENTATION_METHODS = {
+    "method": "class-prioritized whole-image offline augmentation",
+    "selection_priority": ["hoa_dua", "dua_non"],
+    "flower_priority_rule": "If TRAIN image contains hoa_dua, generate flower_copies variants irrespective of other classes",
+    "young_priority_rule": "Otherwise, choose TRAIN image containing dua_non only if mature bbox count is at most --young-max-mature-boxes",
+    "mature_only_rule": "TRAIN image with only dua_can_thu_hoach generates zero variants",
+    "multi_class_rule": "Keep and transform every original bbox, including mature coconuts co-occurring with target classes",
+    "flower_variant_methods": list(FLOWER_VARIANT_METHODS),
+    "operations": {
+        "horizontal_flip": "Applied to mirror_color and mirror_rotation variations",
+        "rotation_degrees": "3..8 degrees random sign for rotation variations; skipped if any bbox leaves image",
+        "zoom_scale": "1.02..1.07 for mild_zoom; skipped if any bbox leaves image",
+        "brightness_factor": [0.82, 1.18],
+        "contrast_factor": [0.86, 1.14],
+        "saturation_factor": [0.86, 1.14],
+        "color_temperature_rgb_gain": "Mild warm/cool R/B channel adjustment",
+        "gamma": [0.90, 1.10],
+        "sharpness": [0.90, 1.12],
+    },
+    "not_used": ["vertical flip", "mosaic", "copy-paste", "synthetic blur", "synthetic noise", "random crop"],
+    "geometry_fallback": "If any bbox would exit canvas, use no rotation and no zoom; still apply flip and color adjustments",
+    "annotation_guarantee": "Every box retained; class ids unchanged; transforms synchronized with entire image",
+    "scope": "TRAIN generated samples only; original TRAIN and entire VAL/TEST copied byte-identically",
+    "randomness": "Deterministic per source image and variant using --seed",
+}
 
 
 def index_files(folder: Path, extensions: set[str]) -> dict[str, Path]:
@@ -145,19 +178,30 @@ def summary(annotations: dict, nc: int) -> dict:
     return output
 
 
-def make_plan(files: dict, ann: dict, flower: int, young: int, flower_copies: int,
-              young_copies: int, seed: int) -> list[dict]:
+def select_source(boxes: list[tuple], flower: int, young: int, mature: int,
+                  flower_copies: int, young_copies: int,
+                  young_max_mature_boxes: int) -> tuple[str, int, str]:
+    """Flower always wins; young selection minimizes mature co-occurrence."""
+    counts = Counter(b[0] for b in boxes)
+    if counts[flower]:
+        return "hoa_dua", flower_copies, "SELECT_FLOWER_ANY_CLASS_MIX"
+    if counts[young] and counts[mature] <= young_max_mature_boxes:
+        return "dua_non", young_copies, "SELECT_YOUNG_FEW_MATURE"
+    if counts[young]:
+        return "none", 0, "SKIP_YOUNG_TOO_MANY_MATURE"
+    return "none", 0, "SKIP_NO_FLOWER_OR_YOUNG"
+
+
+def make_plan(files: dict, ann: dict, flower: int, young: int, mature: int,
+              flower_copies: int, young_copies: int,
+              young_max_mature_boxes: int, seed: int) -> list[dict]:
     plan: list[dict] = []
     train_images = files["train"][0]
     existing_stems = {key for split in SPLITS for key in files[split][0]}
     for key, path in sorted(train_images.items()):
-        classes = {box[0] for box in ann["train"][key]}
-        if flower in classes:
-            category, copies = "hoa_dua", flower_copies
-        elif young in classes:
-            category, copies = "dua_non", young_copies
-        else:
-            continue
+        category, copies, _ = select_source(
+            ann["train"][key], flower, young, mature, flower_copies,
+            young_copies, young_max_mature_boxes)
         for variant in range(1, copies + 1):
             name = f"aug_{path.stem}_{'f' if category == 'hoa_dua' else 'y'}{variant:02d}"
             if name.casefold() in existing_stems:
@@ -168,6 +212,42 @@ def make_plan(files: dict, ann: dict, flower: int, young: int, flower_copies: in
                          "image_seed": int.from_bytes(digest[:8], "big")})
             existing_stems.add(name.casefold())
     return plan
+
+
+def build_source_selection(files: dict, ann: dict, names: list[str], flower: int,
+                           young: int, mature: int, flower_copies: int,
+                           young_copies: int, young_max_mature_boxes: int) -> list[dict]:
+    """Explain the decision for *every* TRAIN source image, even if not augmented."""
+    rows = []
+    for key, path in sorted(files["train"][0].items()):
+        boxes = ann["train"][key]
+        counts = Counter(b[0] for b in boxes)
+        has_flower = flower in counts
+        has_young = young in counts
+        target, copies, decision = select_source(
+            boxes, flower, young, mature, flower_copies,
+            young_copies, young_max_mature_boxes)
+        rows.append({
+            "source_image": path.name,
+            "decision": decision,
+            "target_class": target,
+            "generated_variants": copies,
+            "has_flower": int(has_flower),
+            "has_young": int(has_young),
+            "has_mature": int(bool(counts[mature])),
+            "mature_bbox_count": counts[mature],
+            "original_bbox_total": len(boxes),
+            "class_bbox_counts": json.dumps({names[i]: counts[i] for i in range(len(names))}, ensure_ascii=False),
+            "reason": (
+                "Priority 1: flower present; accept any co-occurring classes" if has_flower else
+                f"Priority 2: young present with {counts[mature]} mature boxes within allowed {young_max_mature_boxes}"
+                if decision == "SELECT_YOUNG_FEW_MATURE" else
+                f"Young present but {counts[mature]} mature boxes exceed allowed {young_max_mature_boxes}"
+                if has_young else
+                "No flower or young class: no augmentation"
+            ),
+        })
+    return rows
 
 
 def bbox_transform(boxes: list[tuple], width: int, height: int, degrees: float,
@@ -210,12 +290,16 @@ def bbox_transform(boxes: list[tuple], width: int, height: int, degrees: float,
 def augment(im: Image.Image, boxes: list[tuple], record: dict) -> tuple[Image.Image, list[tuple], dict]:
     rng = random.Random(record["image_seed"])
     variant = record["variant"]
-    # Each category gets meaningful diversity, without vertical flipping,
-    # artificial blur, noise, aggressive crop, or mosaic.
-    flip = (variant % 2 == 1) if record["category"] == "hoa_dua" else rng.random() < 0.5
+    # Each flower image receives a set of complementary, mild transformations.
+    # A qualifying young image receives reproducible method(s) drawn from it.
+    method_index = ((variant - 1) % len(FLOWER_VARIANT_METHODS)
+                    if record["category"] == "hoa_dua"
+                    else (record["image_seed"] + variant - 1) % len(FLOWER_VARIANT_METHODS))
+    method = FLOWER_VARIANT_METHODS[method_index]
+    flip = method in {"mirror_color", "mirror_rotation"}
     requested_angle = (rng.choice((-1., 1.)) * rng.uniform(3., 8.)
-                       if variant % 3 != 1 else 0.)
-    requested_scale = rng.uniform(1.00, 1.06) if variant % 3 == 0 else 1.0
+                       if method in {"mild_rotation", "mirror_rotation"} else 0.)
+    requested_scale = rng.uniform(1.02, 1.07) if method == "mild_zoom" else 1.0
     changed_boxes, valid = bbox_transform(boxes, im.width, im.height,
                                           requested_angle, requested_scale, flip)
     fallback = "none"
@@ -244,15 +328,31 @@ def augment(im: Image.Image, boxes: list[tuple], record: dict) -> tuple[Image.Im
     if flip:
         im = ImageOps.mirror(im)
 
-    brightness = rng.uniform(0.88, 1.12)
-    contrast = rng.uniform(0.90, 1.10)
-    saturation = rng.uniform(0.90, 1.10)
+    brightness = rng.uniform(0.82, 1.18) if method == "exposure_variation" else rng.uniform(0.94, 1.06)
+    contrast = rng.uniform(0.86, 1.14) if method == "exposure_variation" else rng.uniform(0.94, 1.06)
+    saturation = rng.uniform(0.86, 1.14) if method in {"mirror_color", "color_temperature_gamma"} else rng.uniform(0.94, 1.06)
     im = ImageEnhance.Brightness(im).enhance(brightness)
     im = ImageEnhance.Contrast(im).enhance(contrast)
     im = ImageEnhance.Color(im).enhance(saturation)
-    metadata = {"flip_lr": int(flip), "rotation_deg": round(angle, 3),
+
+    gamma, sharpness, rb_gain = 1.0, 1.0, 1.0
+    if method == "color_temperature_gamma":
+        rb_gain = rng.choice((-1., 1.)) * rng.uniform(0.04, 0.10) + 1.0
+        r, g, b = im.split()
+        r = r.point([min(255, int(v * rb_gain + .5)) for v in range(256)])
+        b = b.point([min(255, int(v * (2.0 - rb_gain) + .5)) for v in range(256)])
+        im = Image.merge("RGB", (r, g, b))
+        gamma = rng.uniform(0.90, 1.10)
+        lut = [min(255, int(255 * ((v / 255) ** gamma) + .5)) for v in range(256)]
+        im = im.point(lut * 3)
+        sharpness = rng.uniform(0.90, 1.12)
+        im = ImageEnhance.Sharpness(im).enhance(sharpness)
+    metadata = {"augmentation_method": method,
+                "flip_lr": int(flip), "rotation_deg": round(angle, 3),
                 "zoom_scale": round(scale, 4), "brightness": round(brightness, 4),
                 "contrast": round(contrast, 4), "saturation": round(saturation, 4),
+                "temperature_red_gain": round(rb_gain, 4),
+                "gamma": round(gamma, 4), "sharpness": round(sharpness, 4),
                 "fallback": fallback}
     return im, changed_boxes, metadata
 
@@ -305,7 +405,7 @@ def save_figures(report: Path, before: dict, after: dict, names: list[str],
     fig.savefig(figs / "class_distribution_before_after.png", dpi=160, facecolor="white")
     plt.close(fig)
 
-    count = min(len(comparisons), 6)
+    count = min(len(comparisons), 8)
     if count:
         sheet = Image.new("RGB", (2 * 590, count * 385), "white")
         for row, (src, dst) in enumerate(comparisons[:count]):
@@ -323,15 +423,29 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
         raise FileExistsError(f"Output already exists: {destination}. Use a NEW --output.")
     if args.flower_copies < 0 or args.young_copies < 0:
         raise ValueError("Copy counts must be nonnegative")
+    if args.young_max_mature_boxes < 0:
+        raise ValueError("--young-max-mature-boxes must be nonnegative")
     names = class_names(source / "data.yaml")
     for name in CLASSES_TO_AUGMENT:
         if names.count(name) != 1:
             raise ValueError(f"Class '{name}' missing/ambiguous in {source/'data.yaml'}: {names}")
-    flower, young = names.index("hoa_dua"), names.index("dua_non")
+    if names.count("dua_can_thu_hoach") != 1:
+        raise ValueError("Mature coconut class must be defined exactly once")
+    flower, young, mature = (names.index(name) for name in
+                             ("hoa_dua", "dua_non", "dua_can_thu_hoach"))
     files, originals = inspect_split(source, len(names))
     before = summary(originals, len(names))
-    plan = make_plan(files, originals, flower, young,
-                     args.flower_copies, args.young_copies, args.seed)
+    plan = make_plan(files, originals, flower, young, mature,
+                     args.flower_copies, args.young_copies,
+                     args.young_max_mature_boxes, args.seed)
+    selection = build_source_selection(files, originals, names, flower, young,
+                                      mature, args.flower_copies, args.young_copies,
+                                      args.young_max_mature_boxes)
+    if sum(row["generated_variants"] for row in selection) != len(plan):
+        raise AssertionError("Image-selection manifest does not match augmentation plan")
+    if any(row["generated_variants"] and not (row["has_flower"] or row["has_young"])
+           for row in selection):
+        raise AssertionError("Mature-only or empty image was selected for augmentation")
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     report = args.report_root / f"07_augmentation_{'preview_' if args.dry_run else ''}{stamp}"
     if report.exists():
@@ -342,7 +456,7 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
     log = []
     comparisons: list[tuple[Image.Image, Image.Image]] = []
     # A preview should contain examples of BOTH rare classes, if available.
-    preview_quota = {"hoa_dua": 4, "dua_non": 2}
+    preview_quota = {"hoa_dua": 6, "dua_non": 2}
     try:
         if args.apply:
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -415,7 +529,7 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
                     labeled_preview(original_image, source_boxes,
                                     f"ORIGINAL: {source_image.name[:50]}", len(names)),
                     labeled_preview(augmented, new_boxes,
-                                    f"B7: {record['category']} / variant {record['variant']}", len(names)),
+                                    f"B7: {record['category']} / {params['augmentation_method']}", len(names)),
                 ))
 
         after = summary(updated, len(names))
@@ -433,9 +547,15 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
         save_csv(report / "augmentation_log.csv", [
             "source_image", "new_image", "new_label", "target_class", "variant",
             "random_seed", "bbox_before", "bbox_after", "bbox_dropped",
-            "bbox_by_class_before", "bbox_by_class_after", "reason", "flip_lr",
-            "rotation_deg", "zoom_scale", "brightness", "contrast", "saturation", "fallback",
+            "bbox_by_class_before", "bbox_by_class_after", "reason", "augmentation_method",
+            "flip_lr", "rotation_deg", "zoom_scale", "brightness", "contrast",
+            "saturation", "temperature_red_gain", "gamma", "sharpness", "fallback",
         ], log)
+        save_csv(report / "source_selection.csv", [
+            "source_image", "decision", "target_class", "generated_variants",
+            "has_flower", "has_young", "has_mature", "mature_bbox_count", "original_bbox_total",
+            "class_bbox_counts", "reason",
+        ], selection)
         rows = []
         split_rows = []
         for split in SPLITS:
@@ -452,6 +572,50 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
                              "boxes_added": new["class_boxes"][cid] - old["class_boxes"][cid]})
         save_csv(report / "split_summary_before_after.csv", list(split_rows[0]), split_rows)
         save_csv(report / "class_before_after.csv", list(rows[0]), rows)
+        selection_counts = Counter(row["decision"] for row in selection)
+        variant_counts = Counter(row["augmentation_method"] for row in log)
+        generated_boxes = Counter()
+        for entry in log:
+            generated_boxes.update(json.loads(entry["bbox_by_class_after"]))
+        selection_summary = [{
+            "decision": decision,
+            "source_train_images": selection_counts[decision],
+            "new_images": sum(r["generated_variants"] for r in selection if r["decision"] == decision),
+            "co_occurring_mature_source_images": sum(
+                r["has_mature"] for r in selection if r["decision"] == decision
+            ),
+        } for decision in ("SELECT_FLOWER_ANY_CLASS_MIX", "SELECT_YOUNG_FEW_MATURE",
+                           "SKIP_YOUNG_TOO_MANY_MATURE", "SKIP_NO_FLOWER_OR_YOUNG")]
+        save_csv(report / "selection_summary.csv", list(selection_summary[0]), selection_summary)
+        method_rows = [{"augmentation_method": name, "generated_images": variant_counts[name]}
+                       for name in FLOWER_VARIANT_METHODS]
+        save_csv(report / "augmentation_method_counts.csv", list(method_rows[0]), method_rows)
+        (report / "augmentation_methods.json").write_text(
+            json.dumps({**AUGMENTATION_METHODS, "flower_copies": args.flower_copies,
+                        "young_copies": args.young_copies,
+                        "young_max_mature_boxes": args.young_max_mature_boxes,
+                        "seed": args.seed},
+                       indent=2, ensure_ascii=False), encoding="utf-8")
+        (report / "HOW_TO_REVIEW_B7.txt").write_text(
+            "STEP 7 - PHUONG PHAP AUGMENTATION VA SO LIEU KIEM CHUNG\n"
+            "1. Chon TAT CA anh TRAIN co hoa_dua, bat ke dong xuat hien dua_non hay dua_can_thu_hoach.\n"
+            f"2. Neu khong co hoa_dua: chi chon anh co dua_non va toi da {args.young_max_mature_boxes} bbox dua_can_thu_hoach.\n"
+            "3. Anh chi co dua_can_thu_hoach khong duoc augment. Anh nhieu class van giu moi bbox goc.\n"
+            "4. Phuong phap: class-prioritized WHOLE-IMAGE OFFLINE augmentation; khong phai copy-paste.\n"
+            "5. Moi anh hoa duoc sinh nhieu bien the khac nhau: flip; rotation; exposure; zoom; "
+            "flip+rotation; mau am/lanh+gamma+sharpness.\n"
+            "6. Cac khoang gia tri phep bien doi duoc ghi ro trong augmentation_methods.json "
+            "va tung anh trong augmentation_log.csv.\n"
+            "7. Neu xoay/zoom lam bbox ra ngoai anh thi bo xoay/zoom; KHONG xoa bbox.\n"
+            "8. TRAIN goc, VAL va TEST khong bi thay doi; chi tao bien the moi trong TRAIN.\n"
+            "9. source_selection.csv: moi anh TRAIN duoc chon/bo qua va ly do.\n"
+            "10. selection_summary.csv: tong anh nguon va so anh sinh them theo quy tac.\n"
+            "11. augmentation_log.csv: tung anh moi va thong so bien doi, bbox class truoc/sau.\n"
+            "12. class_before_after.csv, split_summary_before_after.csv va augmentation_method_counts.csv: "
+            "so lieu truoc-sau va thong ke phuong phap.\n"
+            "13. figures/augmentation_examples.png: xem TRUC QUAN bbox truoc va sau.\n"
+            "14. augmentation_methods.json va validation.json: tham so va ket qua kiem thu.\n",
+            encoding="utf-8")
         save_figures(report, before, after, names, comparisons)
         outcome = {
             "status": "PASS", "mode": "APPLY" if args.apply else "DRY_RUN",
@@ -459,8 +623,16 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
             "report": str(report.resolve()), "seed": args.seed,
             "flower_copies_per_qualifying_train_image": args.flower_copies,
             "young_copies_per_qualifying_train_image_without_flowers": args.young_copies,
+            "young_max_mature_boxes": args.young_max_mature_boxes,
             "augmented_images": len(plan), "augmented_flower_images": sum(r["category"] == "hoa_dua" for r in plan),
             "augmented_young_images": sum(r["category"] == "dua_non" for r in plan),
+            "selection_summary": selection_summary,
+            "selection_source_images_with_mature_cooccurrence": sum(
+                r["has_mature"] for r in selection if r["generated_variants"] > 0),
+            "mature_only_selected_images": 0,
+            "generated_bbox_by_class": dict(generated_boxes),
+            "generated_images_by_method": dict(variant_counts),
+            "augmentation_method": AUGMENTATION_METHODS["method"],
             "before": before, "after": after,
             "bbox_dropped": 0, "bbox_change_due_to_geometry_only": False,
             "notes": ["Only TRAIN is augmented", "VAL/TEST copy remains byte-identical",
@@ -499,8 +671,10 @@ def main() -> None:
     parser.add_argument("--source", type=Path, default=Path("data/detection/processed/dataset_split"))
     parser.add_argument("--output", type=Path, default=Path("data/detection/processed/dataset_split_augmented"))
     parser.add_argument("--report-root", type=Path, default=Path("reports/data_processing"))
-    parser.add_argument("--flower-copies", type=int, default=3)
+    parser.add_argument("--flower-copies", type=int, default=6)
     parser.add_argument("--young-copies", type=int, default=1)
+    parser.add_argument("--young-max-mature-boxes", type=int, default=1,
+                        help="Maximum mature bboxes in a young-priority image; flower-priority ignores this")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     outcome, report = run(args)
@@ -508,6 +682,12 @@ def main() -> None:
     print("Mode:", outcome["mode"])
     print(f"Generated TRAIN images: {outcome['augmented_images']} "
           f"(flower: {outcome['augmented_flower_images']}, young: {outcome['augmented_young_images']})")
+    print("Augmentation method:", outcome["augmentation_method"])
+    for item in outcome["selection_summary"]:
+        print(f"Source selection {item['decision']}: {item['source_train_images']} TRAIN images, "
+              f"{item['new_images']} variants, "
+              f"{item['co_occurring_mature_source_images']} images also contain mature")
+    print("Mature-only source images selected:", outcome["mature_only_selected_images"])
     for split in SPLITS:
         old = outcome["before"][split]
         new = outcome["after"][split]

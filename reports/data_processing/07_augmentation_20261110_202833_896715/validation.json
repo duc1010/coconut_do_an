@@ -1,0 +1,158 @@
+{
+  "status": "PASS",
+  "mode": "APPLY",
+  "source": "C:\\coconut_do_an\\data\\detection\\processed\\dataset_split",
+  "output": "C:\\coconut_do_an\\data\\detection\\processed\\dataset_split_augmented_v3",
+  "report": "C:\\coconut_do_an\\reports\\data_processing\\07_augmentation_20261110_202833_896715",
+  "seed": 42,
+  "flower_copies_per_qualifying_train_image": 6,
+  "young_copies_per_qualifying_train_image_without_flowers": 1,
+  "young_max_mature_boxes": 1,
+  "augmented_images": 486,
+  "augmented_flower_images": 432,
+  "augmented_young_images": 54,
+  "selection_summary": [
+    {
+      "decision": "SELECT_FLOWER_ANY_CLASS_MIX",
+      "source_train_images": 72,
+      "new_images": 432,
+      "co_occurring_mature_source_images": 49
+    },
+    {
+      "decision": "SELECT_YOUNG_FEW_MATURE",
+      "source_train_images": 54,
+      "new_images": 54,
+      "co_occurring_mature_source_images": 10
+    },
+    {
+      "decision": "SKIP_YOUNG_TOO_MANY_MATURE",
+      "source_train_images": 215,
+      "new_images": 0,
+      "co_occurring_mature_source_images": 215
+    },
+    {
+      "decision": "SKIP_NO_FLOWER_OR_YOUNG",
+      "source_train_images": 499,
+      "new_images": 0,
+      "co_occurring_mature_source_images": 499
+    }
+  ],
+  "selection_source_images_with_mature_cooccurrence": 59,
+  "mature_only_selected_images": 0,
+  "generated_bbox_by_class": {
+    "dua_can_thu_hoach": 2290,
+    "dua_non": 1258,
+    "hoa_dua": 486
+  },
+  "generated_images_by_method": {
+    "mild_rotation": 85,
+    "mirror_color": 81,
+    "exposure_variation": 80,
+    "mild_zoom": 79,
+    "mirror_rotation": 81,
+    "color_temperature_gamma": 80
+  },
+  "augmentation_method": "class-prioritized whole-image offline augmentation",
+  "before": {
+    "train": {
+      "images": 840,
+      "labels": 840,
+      "boxes": 7621,
+      "class_boxes": {
+        "0": 5974,
+        "1": 1566,
+        "2": 81
+      },
+      "class_images": {
+        "0": 773,
+        "1": 305,
+        "2": 72
+      }
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1276,
+        "1": 330,
+        "2": 17
+      },
+      "class_images": {
+        "0": 167,
+        "1": 66,
+        "2": 15
+      }
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "class_images": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      }
+    }
+  },
+  "after": {
+    "train": {
+      "images": 1326,
+      "labels": 1326,
+      "boxes": 11655,
+      "class_boxes": {
+        "0": 8264,
+        "1": 2824,
+        "2": 567
+      },
+      "class_images": {
+        "0": 1077,
+        "1": 575,
+        "2": 504
+      }
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1276,
+        "1": 330,
+        "2": 17
+      },
+      "class_images": {
+        "0": 167,
+        "1": 66,
+        "2": 15
+      }
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "class_images": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      }
+    }
+  },
+  "bbox_dropped": 0,
+  "bbox_change_due_to_geometry_only": false,
+  "notes": [
+    "Only TRAIN is augmented",
+    "VAL/TEST copy remains byte-identical",
+    "Original B5/B6 and RAW are not modified",
+    "If YOLO training uses default online augmentation, reduce it to avoid over-augmentation"
+  ]
+}

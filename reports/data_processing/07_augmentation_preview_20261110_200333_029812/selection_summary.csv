@@ -1,0 +1,5 @@
+﻿decision,source_train_images,new_images,co_occurring_mature_source_images
+SELECT_FLOWER_ANY_CLASS_MIX,72,432,49
+SELECT_YOUNG_FEW_MATURE,54,54,10
+SKIP_YOUNG_TOO_MANY_MATURE,215,0,215
+SKIP_NO_FLOWER_OR_YOUNG,499,0,499

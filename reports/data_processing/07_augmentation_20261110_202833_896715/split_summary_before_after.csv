@@ -1,0 +1,4 @@
+﻿split,images_before,images_after,boxes_before,boxes_after,generated_images
+train,840,1326,7621,11655,486
+val,180,180,1623,1623,0
+test,180,180,1623,1623,0

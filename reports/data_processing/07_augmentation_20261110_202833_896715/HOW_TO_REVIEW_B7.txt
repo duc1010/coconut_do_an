@@ -1,0 +1,15 @@
+STEP 7 - PHUONG PHAP AUGMENTATION VA SO LIEU KIEM CHUNG
+1. Chon TAT CA anh TRAIN co hoa_dua, bat ke dong xuat hien dua_non hay dua_can_thu_hoach.
+2. Neu khong co hoa_dua: chi chon anh co dua_non va toi da 1 bbox dua_can_thu_hoach.
+3. Anh chi co dua_can_thu_hoach khong duoc augment. Anh nhieu class van giu moi bbox goc.
+4. Phuong phap: class-prioritized WHOLE-IMAGE OFFLINE augmentation; khong phai copy-paste.
+5. Moi anh hoa duoc sinh nhieu bien the khac nhau: flip; rotation; exposure; zoom; flip+rotation; mau am/lanh+gamma+sharpness.
+6. Cac khoang gia tri phep bien doi duoc ghi ro trong augmentation_methods.json va tung anh trong augmentation_log.csv.
+7. Neu xoay/zoom lam bbox ra ngoai anh thi bo xoay/zoom; KHONG xoa bbox.
+8. TRAIN goc, VAL va TEST khong bi thay doi; chi tao bien the moi trong TRAIN.
+9. source_selection.csv: moi anh TRAIN duoc chon/bo qua va ly do.
+10. selection_summary.csv: tong anh nguon va so anh sinh them theo quy tac.
+11. augmentation_log.csv: tung anh moi va thong so bien doi, bbox class truoc/sau.
+12. class_before_after.csv, split_summary_before_after.csv va augmentation_method_counts.csv: so lieu truoc-sau va thong ke phuong phap.
+13. figures/augmentation_examples.png: xem TRUC QUAN bbox truoc va sau.
+14. augmentation_methods.json va validation.json: tham so va ket qua kiem thu.

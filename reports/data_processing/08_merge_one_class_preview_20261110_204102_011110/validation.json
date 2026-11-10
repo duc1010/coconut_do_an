@@ -1,0 +1,113 @@
+{
+  "status": "PASS",
+  "mode": "DRY_RUN",
+  "source": "C:\\coconut_do_an\\data\\detection\\processed\\dataset_split_augmented_v3",
+  "dataset_created": null,
+  "report": "C:\\coconut_do_an\\reports\\data_processing\\08_merge_one_class_preview_20261110_204102_011110",
+  "original_names": [
+    "dua_can_thu_hoach",
+    "dua_non",
+    "hoa_dua"
+  ],
+  "new_names": [
+    "coconut_object"
+  ],
+  "class_mapping": {
+    "0": 0,
+    "1": 0,
+    "2": 0
+  },
+  "before": {
+    "train": {
+      "images": 1326,
+      "labels": 1326,
+      "boxes": 11655,
+      "class_boxes": {
+        "0": 8264,
+        "1": 2824,
+        "2": 567
+      },
+      "class_images": {
+        "0": 1077,
+        "1": 575,
+        "2": 504
+      },
+      "empty_label_images": 0
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1276,
+        "1": 330,
+        "2": 17
+      },
+      "class_images": {
+        "0": 167,
+        "1": 66,
+        "2": 15
+      },
+      "empty_label_images": 0
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1274,
+        "1": 333,
+        "2": 16
+      },
+      "class_images": {
+        "0": 165,
+        "1": 66,
+        "2": 16
+      },
+      "empty_label_images": 0
+    }
+  },
+  "after": {
+    "train": {
+      "images": 1326,
+      "labels": 1326,
+      "boxes": 11655,
+      "class_boxes": {
+        "0": 11655
+      },
+      "class_images": {
+        "0": 1326
+      },
+      "empty_label_images": 0
+    },
+    "val": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1623
+      },
+      "class_images": {
+        "0": 180
+      },
+      "empty_label_images": 0
+    },
+    "test": {
+      "images": 180,
+      "labels": 180,
+      "boxes": 1623,
+      "class_boxes": {
+        "0": 1623
+      },
+      "class_images": {
+        "0": 180
+      },
+      "empty_label_images": 0
+    }
+  },
+  "images_removed": 0,
+  "boxes_removed": 0,
+  "critical_note": "All flower annotations remain POSITIVE. This class is NOT equivalent to fruit-only coconut counting.",
+  "source_modified": false,
+  "geometry_changed": false
+}

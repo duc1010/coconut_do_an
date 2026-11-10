@@ -1,0 +1,61 @@
+{
+  "step": "B9",
+  "status": "PASSED",
+  "mode": "DRY_RUN",
+  "source": "data\\detection\\processed\\dataset_split_augmented_v3",
+  "output": null,
+  "square_crop": true,
+  "context_scale": 1.2,
+  "output_size": [
+    1080,
+    1080
+  ],
+  "resize_filter": "LANCZOS",
+  "padding_color_rgb": [
+    114,
+    114,
+    114
+  ],
+  "splits": {
+    "train": {
+      "source_images": 1326,
+      "source_labels": 1326,
+      "source_bboxes": 11655,
+      "crop_images": 11655,
+      "empty_label_images": 0,
+      "by_class": {
+        "mature_coconut": 8264,
+        "young_coconut": 2824,
+        "coconut_flower": 567
+      }
+    },
+    "val": {
+      "source_images": 180,
+      "source_labels": 180,
+      "source_bboxes": 1623,
+      "crop_images": 1623,
+      "empty_label_images": 0,
+      "by_class": {
+        "mature_coconut": 1276,
+        "young_coconut": 330,
+        "coconut_flower": 17
+      }
+    },
+    "test": {
+      "source_images": 180,
+      "source_labels": 180,
+      "source_bboxes": 1623,
+      "crop_images": 1623,
+      "empty_label_images": 0,
+      "by_class": {
+        "mature_coconut": 1274,
+        "young_coconut": 333,
+        "coconut_flower": 16
+      }
+    }
+  },
+  "total_source_boxes": 14901,
+  "total_crop_images": 14901,
+  "source_dataset_unchanged": true,
+  "note": "B9 prepares classification crops; manual review/removal is B10."
+}

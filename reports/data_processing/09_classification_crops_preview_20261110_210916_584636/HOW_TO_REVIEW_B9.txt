@@ -1,0 +1,8 @@
+B9 CLASSIFICATION CROP REVIEW
+
+1. Review crop_manifest.csv: source image, class, bbox number and crop bounds.
+2. Check figures/class_distribution.png and crop_examples.png.
+3. Check 1080 x 1080 pixels, square crop with bbox context margin.
+4. Check images near boundaries: gray padding is intentional to avoid clipping.
+5. Do not delete crops directly in B9. B10 does manual class/quality review.
+6. Never create classification dataset from B8 one-class labels.
