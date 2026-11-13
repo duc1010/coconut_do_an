@@ -1,0 +1,10 @@
+﻿split,class_name,before,after,removed,reclassified_out,net_change,retention_pct
+train,mature_coconut,5974,5387,587,0,-587,90.17
+train,young_coconut,1566,1566,0,0,0,100.0
+train,coconut_flower,81,57,24,0,-24,70.37
+val,mature_coconut,1276,1276,0,0,0,100.0
+val,young_coconut,330,326,4,0,-4,98.79
+val,coconut_flower,17,10,7,0,-7,58.82
+test,mature_coconut,1274,1274,0,0,0,100.0
+test,young_coconut,333,333,0,0,0,100.0
+test,coconut_flower,16,8,8,0,-8,50.0

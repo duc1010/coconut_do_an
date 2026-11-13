@@ -1,0 +1,10 @@
+﻿split,class_name,source_images,source_bboxes,generated_crops
+train,mature_coconut,840,5974,5974
+train,young_coconut,840,1566,1566
+train,coconut_flower,840,81,81
+val,mature_coconut,180,1276,1276
+val,young_coconut,180,330,330
+val,coconut_flower,180,17,17
+test,mature_coconut,180,1274,1274
+test,young_coconut,180,333,333
+test,coconut_flower,180,16,16

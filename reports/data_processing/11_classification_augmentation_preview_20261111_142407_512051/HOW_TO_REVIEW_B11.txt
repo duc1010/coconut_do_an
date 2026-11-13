@@ -1,0 +1,10 @@
+B11 CLASSIFICATION AUGMENTATION REVIEW
+1) Review class_before_after.csv and split_before_after.csv.
+2) Review augmentation_log.csv for every generated TRAIN image.
+3) Review augmentation_methods.json + augmentation_method_counts.csv.
+4) Open figures/augmentation_examples.png to visually check shape/color.
+5) Confirm original mature_coconut is not augmented.
+6) Confirm VAL and TEST contain only byte-identical B10 originals.
+7) Augmentations do not increase the number of independent fruit/flower samples.
+8) For thesis: disclose TRAIN-only class-prioritized offline augmentation, method list, seed determinism and before/after counts.
+9) Independent VAL/TEST flower evaluation remains data-limited.

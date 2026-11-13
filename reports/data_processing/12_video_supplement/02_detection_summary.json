@@ -1,0 +1,8 @@
+{
+  "frames": 99,
+  "predicted_bboxes": 365,
+  "model": "models\\detection\\yolov8s_best.pt",
+  "confidence_threshold": 0.25,
+  "iou_threshold": 0.5,
+  "note": "YOLO boxes are PROPOSALS. All frames need manual review."
+}

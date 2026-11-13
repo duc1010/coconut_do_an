@@ -1,0 +1,18 @@
+{
+  "status": "APPLY_PASSED",
+  "source_pairs": 6,
+  "removed_crop_files": 7,
+  "removed_val": 4,
+  "removed_test": 3,
+  "removed_train": 0,
+  "before_total": 12428,
+  "after_total": 12421,
+  "classification_dataset": "C:\\coconut_do_an\\data\\classification\\processed\\dataset_classification_augmented_v2",
+  "quarantine_directory": "C:\\coconut_do_an\\reports\\data_processing\\13_duplicates_removed_20261113_125927_592592\\quarantine",
+  "manifest_csv": "C:\\coconut_do_an\\reports\\data_processing\\13_duplicates_removed_20261113_125927_592592\\removed_manifest.csv",
+  "detection_modified": false,
+  "train_modified": false,
+  "previous_dataset_versions_modified": false,
+  "provenance_note": "6 pairs confirmed by user. Same-source relation to old TRAIN still requires independent verification.",
+  "previous_step13_report_note": "The former Step13 report is a PRE-REMOVAL snapshot. Baseline-preservation checks will now detect 7 intentional removals unless the comparison is adjusted."
+}

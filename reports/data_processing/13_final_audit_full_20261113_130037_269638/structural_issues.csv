@@ -1,0 +1,13 @@
+﻿severity,issue_type,component,file,details
+ERROR,BASELINE_FILE_MISSING,Classification,test/mature_coconut/1199_jpg.rf.a96ac9089a7c5d559b75b6ce31764bc9__box0006.jpg,old relative path=test/mature_coconut/1199_jpg.rf.a96ac9089a7c5d559b75b6ce31764bc9__box0006.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,test/mature_coconut/194_jpg.rf.694f8f60d5472e40a7fabd10bb9da916__box0003.jpg,old relative path=test/mature_coconut/194_jpg.rf.694f8f60d5472e40a7fabd10bb9da916__box0003.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,test/mature_coconut/972_jpg.rf.5157bbb97e6a9aa08385fb279a2b27b5__box0004.jpg,old relative path=test/mature_coconut/972_jpg.rf.5157bbb97e6a9aa08385fb279a2b27b5__box0004.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0005.jpg,old relative path=val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0005.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0007.jpg,old relative path=val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0007.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0008.jpg,old relative path=val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0008.jpg
+ERROR,BASELINE_FILE_MISSING,Classification,val/mature_coconut/549_jpg.rf.6d8be19a261b0d7e6ef1f7414e74076c__box0004.jpg,old relative path=val/mature_coconut/549_jpg.rf.6d8be19a261b0d7e6ef1f7414e74076c__box0004.jpg
+ERROR,CLS_IMAGE_TOTAL_MISMATCH,Classification,val/mature_coconut,"{'branch': 'Classification', 'split': 'val', 'class': 'mature_coconut', 'images_before': 1276, 'images_added': 22, 'images_after': 1294, 'boxes_before': '', 'boxes_added': '', 'boxes_after': ''}"
+ERROR,CLS_IMAGE_TOTAL_MISMATCH,Classification,test/mature_coconut,"{'branch': 'Classification', 'split': 'test', 'class': 'mature_coconut', 'images_before': 1274, 'images_added': 49, 'images_after': 1320, 'boxes_before': '', 'boxes_added': '', 'boxes_after': ''}"
+ERROR,STEP12_REPORT_MISMATCH,Classification,val/mature_coconut,images_after: report=1298 scan=1294
+ERROR,STEP12_REPORT_MISMATCH,Classification,test/mature_coconut,images_after: report=1323 scan=1320
+WARNING,OLD_NEW_TREE_IDENTITY_UNVERIFIED,Provenance,C:\coconut_do_an\data\data_bo_sung\step12_work\video_assignments.csv,4 video group_id values cannot establish that those trees/flowers are absent from old TRAIN/VAL/TEST; confirm with orchard records

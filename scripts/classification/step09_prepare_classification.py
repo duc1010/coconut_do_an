@@ -1,4 +1,4 @@
-"""B9: Create 3-class classification crops from B7's 3-class YOLO dataset.
+"""B9: Create 3-class classification crops from B5/B6 ORIGINAL split.
 
 Copy this script to scripts/classification/step09_prepare_classification.py.
 
@@ -10,7 +10,9 @@ Requirements: Pillow, matplotlib (for report figures).
 One YOLO bbox -> one square, context-expanded, 1080 x 1080 image.
 The crop is square BEFORE resizing, so no aspect-ratio distortion occurs.
 The crop may be padded if the square crosses image boundaries.
-Input B7 and its train/val/test split are NEVER modified.
+Input B5/B6 and all earlier/later datasets are NEVER modified.
+Classification augmentation (if needed) should be applied to TRAIN crops in a
+separate step, never to VAL or TEST.
 """
 
 from __future__ import annotations
@@ -134,7 +136,7 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
 def inspect_source(source: Path, context: float) -> tuple[list[dict], dict, list[str]]:
     names = names_from_yaml(source / "data.yaml")
     if len(names) != 3 or set(names) != set(CLASS_MAP):
-        raise ValueError(f"B9 needs B7 THREE classes, got {names}; do not use B8 one-class")
+        raise ValueError(f"B9 needs B5/B6 THREE classes, got {names}; do not use B8 one-class")
     records = []
     stats = {}
     seen_stems = set()
@@ -216,7 +218,8 @@ def create_report(report: Path, records: list[dict], stats: dict,
         "3. Check 1080 x 1080 pixels, square crop with bbox context margin.\n"
         "4. Check images near boundaries: gray padding is intentional to avoid clipping.\n"
         "5. Do not delete crops directly in B9. B10 does manual class/quality review.\n"
-        "6. Never create classification dataset from B8 one-class labels.\n",
+        "6. Source must be B5/B6 dataset_split, NEVER B8 one-class labels.\n"
+        "7. Augmentation for Classification must be TRAIN-only in a separate step.\n",
         encoding="utf-8")
     import matplotlib
     matplotlib.use("Agg")
@@ -320,7 +323,7 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
         create_report(report, records, stats, args, mode, examples)
         if args.apply:
             (stage / "README_B9.txt").write_text(
-                "B9 classification crops; one crop per bbox from B7 V3.\n"
+                "B9 classification crops; one crop per bbox from B5/B6 dataset_split.\n"
                 "Square expanded crop, 1080x1080. TRAIN/VAL/TEST never mix.\n"
                 "No manual review done here; B10 follows.\n", encoding="utf-8")
             stage.rename(output)
@@ -332,14 +335,14 @@ def run(args: argparse.Namespace) -> tuple[dict, Path]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="B9: 3-class classification crops from B7 V3")
+    parser = argparse.ArgumentParser(description="B9: 3-class classification crops from B5/B6")
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--apply", action="store_true")
     parser.add_argument("--source", type=Path,
-                        default=Path("data/detection/processed/dataset_split_augmented_v3"))
+                        default=Path("data/detection/processed/dataset_split"))
     parser.add_argument("--output", type=Path,
-                        default=Path("data/classification/processed/dataset_crops_v1"))
+                        default=Path("data/classification/processed/dataset_crops_from_b5b6"))
     parser.add_argument("--reports", type=Path, default=Path("reports/data_processing"))
     parser.add_argument("--context", type=float, default=1.2,
                         help="Square side = max(bbox W,H) * context (default 1.2)")
@@ -356,7 +359,7 @@ def main():
     print("TOTAL CROPS:", sum(s["crop_images"] for s in stats.values()))
     print("DATASET:", args.output.resolve() if args.apply else "not created (DRY-RUN)")
     print("CSV, JSON, PNG:", report.resolve())
-    print("B7, B8, RAW, previous datasets: UNCHANGED")
+    print("B5/B6, B7, B8, RAW, previous datasets: UNCHANGED")
 
 
 if __name__ == "__main__":

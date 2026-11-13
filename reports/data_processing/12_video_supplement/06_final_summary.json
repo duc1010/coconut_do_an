@@ -1,0 +1,10 @@
+{
+  "source_videos": 4,
+  "accepted_detection_frames": 99,
+  "added_detection_boxes": 318,
+  "added_classification_crops": 169,
+  "cross_split_phash_review_flags": 0,
+  "no_new_augmentation": true,
+  "provenance_warning": "User must confirm no new video/tree overlaps with OLD datasets. Filename/hash checks cannot prove independence.",
+  "classification_model_predictions": "Only human-reviewed labels are exported."
+}

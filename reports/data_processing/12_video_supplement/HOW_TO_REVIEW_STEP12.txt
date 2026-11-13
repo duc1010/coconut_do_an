@@ -1,0 +1,43 @@
+STEP 12 - 4 VIDEO SUPPLEMENT (READ BEFORE APPLY)
+
+SOURCE: data/data_bo_sung/*.mp4 (all 4 videos from the field)
+NO AUGMENTATION. Existing B8 V3 / B11 V1 datasets are READ-ONLY.
+
+1. prepare: sample video frames with configurable interval, flag blur, remove within-video near duplicates.
+   Check frame_manifest.csv, figures/01_*.png. Blur flag is a REVIEW FLAG, not proof of error.
+2. detect: YOLOv8s 1-class proposes boxes (possibly misses objects/false positives).
+3. review-det: inspect EVERY frame: left-drag add bbox; right-click remove bbox;
+   S saves verified boxes, X discards frame, U undo, R reset, Q pause/resume.
+   Check pred/previews and detection_review.csv. If a frame has no objects, S can keep a negative image.
+4. crop-classify: use verified YOLO boxes only, square crop with +20% context,
+   border padding, 1080x1080 LANCZOS. Optional ResNet101 suggestion.
+   Classification class map is coconut_flower, mature_coconut, young_coconut.
+   Verify classifier mapping and training image normalization BEFORE trusting suggestions.
+5. review-cls: EACH crop needs human-confirmed label. 1=flower, 2=mature,
+   3=young, S=confirm AI suggestion, B=remove blur, C=bad crop,
+   W=wrong object, U=unrecognizable, X=remove unspecified, Q=pause/resume.
+6. Edit data/data_bo_sung/step12_work/video_assignments.csv:
+   - group_id = tree/flower identity (not a fake default)
+   - split = train/val/test. Related frames / same tree must share one split.
+   - Video data that overlaps an older TRAIN tree MUST NOT go into VAL/TEST.
+   - 4 new flowers from 1 tree are not 4 independent trees.
+7. finalize --dry-run: reports before/after, pHash cross-split candidates, zero outputs.
+   Review reports/cross_split_near_duplicates.csv. pHash flag is NOT a confirmed duplicate.
+   If flags exist, fill reports/cross_split_review_decisions.csv with decision=FALSE_POSITIVE
+   and a specific reason ONLY for genuinely different images. Genuine overlap must be
+   resolved by excluding the new image or assigning the same split, not by false approval.
+8. finalize --apply: copies both old datasets and adds confirmed data; no overwrites,
+   no augmentation, checks before/after and saves .COMPLETE markers.
+
+WARNING: Assessment on only four flowers/videos has low independent sample diversity.
+Record provenance, camera conditions, parent tree IDs and any old dataset overlap.
+Do not use same video or tree in training and evaluation across branches.
+
+OUTPUT DATASETS:
+ data/detection/processed/dataset_split_one_class_v4
+ data/classification/processed/dataset_classification_augmented_v2
+SUPPLEMENT-ONLY DATASETS:
+ data/detection/processed/dataset_supplement_v1
+ data/classification/processed/dataset_supplement_v1
+REPORTS:
+ reports/data_processing/12_video_supplement/ (CSV + JSON + PNG + event log)

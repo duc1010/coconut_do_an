@@ -1,0 +1,10 @@
+﻿dataset,split,images,label_files,boxes,valid_boxes,negative_images,missing_labels
+old,train,1326,1326,11655,11655,0,0
+old,val,180,180,1623,1623,0,0
+old,test,180,180,1623,1623,0,0
+new,train,1326,1326,11655,11655,0,0
+new,val,235,235,1816,1816,1,0
+new,test,224,224,1748,1748,1,0
+supp,train,0,0,0,0,0,0
+supp,val,55,55,193,193,1,0
+supp,test,44,44,125,125,1,0

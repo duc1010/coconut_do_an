@@ -1,0 +1,13 @@
+﻿branch,split,class,images_before,images_added,images_after,boxes_before,boxes_added,boxes_after
+Detection,train,coconut_object,1326,0,1326,11655,0,11655
+Classification,train,coconut_flower,513,0,513,,,
+Classification,train,mature_coconut,5387,0,5387,,,
+Classification,train,young_coconut,3132,0,3132,,,
+Detection,val,coconut_object,180,55,235,1623,193,1816
+Classification,val,coconut_flower,10,46,56,,,
+Classification,val,mature_coconut,1276,22,1294,,,
+Classification,val,young_coconut,326,11,337,,,
+Detection,test,coconut_object,180,44,224,1623,125,1748
+Classification,test,coconut_flower,8,41,49,,,
+Classification,test,mature_coconut,1274,49,1320,,,
+Classification,test,young_coconut,333,0,333,,,

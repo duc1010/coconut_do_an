@@ -1,0 +1,13 @@
+{
+  "crops": 318,
+  "method": "Square crop with padding then 1080x1080 LANCZOS",
+  "expansion_factor": 1.2,
+  "model": "models/classification/resnet101best.pth",
+  "class_order": [
+    "coconut_flower",
+    "mature_coconut",
+    "young_coconut"
+  ],
+  "model_preprocess": "RGB resize then ImageNet mean/std - VERIFY against training config",
+  "warning": "Classification model predictions are not accepted labels until review-cls."
+}

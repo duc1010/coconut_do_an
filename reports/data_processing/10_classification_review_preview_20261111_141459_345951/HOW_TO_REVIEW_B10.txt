@@ -1,0 +1,32 @@
+B10 MANUAL CLASSIFICATION REVIEW / HOW TO REVIEW
+================================================
+
+OBJECTIVE: compare B9 official crop_manifest.csv + split_class_statistics.csv against the existing crop folders after manual inspection/deletion.
+SOURCE B9: reports\data_processing\09_classification_crops_20261111_125419_281204
+DATASET: data\classification\processed\dataset_crops_from_b5b6
+
+THE REVIEW CRITERIA (HUMAN DECISION, NOT AUTO-INFERRED)
+KEEP: Image is a recognizable example of its assigned class, useful for training.
+REMOVE_BLUR: Severe motion/out-of-focus blur; class features cannot be identified.
+REMOVE_BAD_CROP: Relevant object is severely cut off, crop targets wrong area, or lacks sufficient object information.
+REMOVE_WRONG_OBJECT: Crop shows another object or background rather than the coconut class.
+RECLASSIFY: The object is valid but belongs to another of the three classes. Move it ONLY between class folders within the SAME split.
+
+SPECIAL CASE: direct deletion already happened. A missing file has status REMOVED_UNSPECIFIED until the reviewer supplies its real reason. Never claim blur/wrong-object counts without a documented decision.
+
+PROCEDURE
+1. Open class_before_after.csv and split_before_after.csv for before/after counts.
+2. Open figures/class_before_after.png and figures/removed_by_split_class.png.
+3. Open removed_images.csv and full_review_audit.csv to trace every original B9 crop.
+4. To record reasons, edit review_decisions_template.csv: choose one of REMOVE_BLUR / REMOVE_BAD_CROP / REMOVE_WRONG_OBJECT for missing images. Do NOT invent reasons you cannot recall.
+5. For reclassifications, ensure the actual image is in the selected new class folder of the SAME train/val/test split, record RECLASSIFY + correct_class.
+6. Rerun with --decisions <edited_csv> --dry-run; then --apply to finalize reports.
+7. B10 reads only; no B9 image is copied, removed, or moved by this script.
+8. Keep B9 original reports and B10 final reports to support thesis defense.
+9. No augmentation in B10. If needed, augment TRAIN only in a subsequent step.
+
+INTERPRETATION FOR THESIS
+Before = B9 official manifest counts; After = physically existing image files.
+Removed = missing original images (excluding within-split moves).
+Retention % = After / Before * 100.
+A missing image does NOT automatically reveal why it was deleted.

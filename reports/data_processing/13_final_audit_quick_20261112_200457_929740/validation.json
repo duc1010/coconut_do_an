@@ -1,0 +1,41 @@
+{
+  "status": "QUICK_ONLY",
+  "audit_mode": "quick",
+  "read_only": true,
+  "verify_baseline_bytes": false,
+  "detection": {
+    "before_images": 1686,
+    "added_images": 99,
+    "after_images": 1785,
+    "before_boxes": 14901,
+    "added_boxes": 318,
+    "after_boxes": 15219
+  },
+  "classification": {
+    "before_crops": 12259,
+    "added_crops": 169,
+    "after_crops": 12428
+  },
+  "structural_errors": 0,
+  "warnings": 1,
+  "duplicate_screen": {
+    "Detection": {
+      "exact_cross_split_pairs": null,
+      "near_cross_split_candidate_pairs": null,
+      "pairs_involving_new_exact": null,
+      "pairs_involving_new_near": null,
+      "report_truncated": false
+    },
+    "Classification": {
+      "exact_cross_split_pairs": null,
+      "near_cross_split_candidate_pairs": null,
+      "pairs_involving_new_exact": null,
+      "pairs_involving_new_near": null,
+      "report_truncated": false
+    }
+  },
+  "group_provenance_confirmed": false,
+  "no_new_augmentation_declared_by_step12": true,
+  "caveat": "Classification V2 preserves training augmentations inherited from Step 11; Step 12 itself added none.",
+  "report_folder": "C:\\coconut_do_an\\reports\\data_processing\\13_final_audit_quick_20261112_200457_929740"
+}

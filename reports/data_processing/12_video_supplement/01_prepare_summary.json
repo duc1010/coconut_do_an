@@ -1,0 +1,54 @@
+{
+  "video_count": 4,
+  "videos": [
+    {
+      "video_id": "video_01_73771d",
+      "video_file": "1794442395581_1897466768803308379_1897466768803308379.mp4",
+      "group_id": "FILL_ME_video_01_73771d",
+      "split": "UNASSIGNED",
+      "video_frames": 3063,
+      "fps": 29.99,
+      "extracted_kept": 34,
+      "near_duplicate_skipped": 1,
+      "blur_flagged": 0
+    },
+    {
+      "video_id": "video_02_bfd3bf",
+      "video_file": "1794442396171_1897466768803308379_1897466768803308379.mp4",
+      "group_id": "FILL_ME_video_02_bfd3bf",
+      "split": "UNASSIGNED",
+      "video_frames": 1806,
+      "fps": 29.99,
+      "extracted_kept": 21,
+      "near_duplicate_skipped": 0,
+      "blur_flagged": 0
+    },
+    {
+      "video_id": "video_03_e9a4fa",
+      "video_file": "1794442396379_1897466768803308379_1897466768803308379.mp4",
+      "group_id": "FILL_ME_video_03_e9a4fa",
+      "split": "UNASSIGNED",
+      "video_frames": 1898,
+      "fps": 30.0,
+      "extracted_kept": 22,
+      "near_duplicate_skipped": 0,
+      "blur_flagged": 0
+    },
+    {
+      "video_id": "video_04_875db0",
+      "video_file": "1794456332155_1897466768803308379_1897466768803308379.mp4",
+      "group_id": "FILL_ME_video_04_875db0",
+      "split": "UNASSIGNED",
+      "video_frames": 1962,
+      "fps": 29.86,
+      "extracted_kept": 22,
+      "near_duplicate_skipped": 0,
+      "blur_flagged": 0
+    }
+  ],
+  "notes": [
+    "A quality flag is not a confirmed error.",
+    "Fill group_id and split in video_assignments.csv before export.",
+    "All related frames/crops must stay in the same split. No augmentation."
+  ]
+}

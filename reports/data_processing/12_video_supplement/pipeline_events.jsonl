@@ -1,0 +1,9 @@
+{"at": "2026-11-12T16:31:40", "stage": "prepare", "videos": 4, "kept_frames": 99}
+{"at": "2026-11-12T16:54:46", "stage": "detect", "frames": 99, "predicted_bboxes": 365}
+{"at": "2026-11-12T17:08:00", "stage": "review-det", "frames_reviewed": 99}
+{"at": "2026-11-12T17:08:34", "stage": "review-det", "frames_reviewed": 99}
+{"at": "2026-11-12T18:41:33", "stage": "review-det-edit", "frames_reviewed": 99, "edit_saved": true}
+{"at": "2026-11-12T18:52:19", "stage": "review-det-edit", "frames_reviewed": 99, "edit_saved": true}
+{"at": "2026-11-12T18:55:20", "stage": "crop-classify", "crops": 318}
+{"at": "2026-11-12T19:09:00", "stage": "review-cls", "reviewed": 318}
+{"at": "2026-11-12T19:25:30", "stage": "finalize", "source_videos": 4, "accepted_detection_frames": 99, "added_detection_boxes": 318, "added_classification_crops": 169, "cross_split_phash_review_flags": 0, "no_new_augmentation": true, "provenance_warning": "User must confirm no new video/tree overlaps with OLD datasets. Filename/hash checks cannot prove independence.", "classification_model_predictions": "Only human-reviewed labels are exported."}

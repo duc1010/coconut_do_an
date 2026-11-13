@@ -1,0 +1,13 @@
+{
+  "methods": {
+    "horizontal_flip": "Mirror horizontally; no vertical flip",
+    "rotation_minus_8": "Bicubic rotation -8 degrees, neutral border",
+    "rotation_plus_8": "Bicubic rotation +8 degrees, neutral border",
+    "subtle_darker_contrast": "Brightness 0.90 then contrast 1.06",
+    "subtle_brighter_saturation": "Brightness 1.10 then saturation 1.05",
+    "flip_rotation_minus_6": "Horizontal mirror, rotation -6 degrees",
+    "mild_center_zoom": "1.06x center zoom (LANCZOS)",
+    "flip_zoom_brightness": "Mirror, center zoom 1.08x, brightness 1.05"
+  },
+  "notes": "No aggressive hue shifts, vertical flip, CutMix/MixUp or VAL/TEST augmentation."
+}

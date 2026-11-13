@@ -1,0 +1,139 @@
+{
+  "step": "B10",
+  "mode": "PREVIEW",
+  "audit_type": "B9 vs current filesystem",
+  "source_b9_dataset": "C:\\coconut_do_an\\data\\classification\\processed\\dataset_crops_from_b5b6",
+  "baseline_b9_report": "C:\\coconut_do_an\\reports\\data_processing\\09_classification_crops_20261111_125419_281204",
+  "current_files_scanned": 10237,
+  "baseline_files": 10867,
+  "state_counts": {
+    "PRESENT": 10237,
+    "REMOVED": 630
+  },
+  "decision_counts": {
+    "KEEP": 10237,
+    "REMOVED_UNSPECIFIED": 630
+  },
+  "untracked_files": 0,
+  "class_summary": [
+    {
+      "split": "train",
+      "class_name": "mature_coconut",
+      "before": 5974,
+      "after": 5387,
+      "removed": 587,
+      "reclassified_out": 0,
+      "net_change": -587,
+      "retention_pct": 90.17
+    },
+    {
+      "split": "train",
+      "class_name": "young_coconut",
+      "before": 1566,
+      "after": 1566,
+      "removed": 0,
+      "reclassified_out": 0,
+      "net_change": 0,
+      "retention_pct": 100.0
+    },
+    {
+      "split": "train",
+      "class_name": "coconut_flower",
+      "before": 81,
+      "after": 57,
+      "removed": 24,
+      "reclassified_out": 0,
+      "net_change": -24,
+      "retention_pct": 70.37
+    },
+    {
+      "split": "val",
+      "class_name": "mature_coconut",
+      "before": 1276,
+      "after": 1276,
+      "removed": 0,
+      "reclassified_out": 0,
+      "net_change": 0,
+      "retention_pct": 100.0
+    },
+    {
+      "split": "val",
+      "class_name": "young_coconut",
+      "before": 330,
+      "after": 326,
+      "removed": 4,
+      "reclassified_out": 0,
+      "net_change": -4,
+      "retention_pct": 98.79
+    },
+    {
+      "split": "val",
+      "class_name": "coconut_flower",
+      "before": 17,
+      "after": 10,
+      "removed": 7,
+      "reclassified_out": 0,
+      "net_change": -7,
+      "retention_pct": 58.82
+    },
+    {
+      "split": "test",
+      "class_name": "mature_coconut",
+      "before": 1274,
+      "after": 1274,
+      "removed": 0,
+      "reclassified_out": 0,
+      "net_change": 0,
+      "retention_pct": 100.0
+    },
+    {
+      "split": "test",
+      "class_name": "young_coconut",
+      "before": 333,
+      "after": 333,
+      "removed": 0,
+      "reclassified_out": 0,
+      "net_change": 0,
+      "retention_pct": 100.0
+    },
+    {
+      "split": "test",
+      "class_name": "coconut_flower",
+      "before": 16,
+      "after": 8,
+      "removed": 8,
+      "reclassified_out": 0,
+      "net_change": -8,
+      "retention_pct": 50.0
+    }
+  ],
+  "split_summary": [
+    {
+      "split": "train",
+      "before": 7621,
+      "after": 7010,
+      "removed": 611,
+      "reclassified": 0,
+      "retention_pct": 91.98
+    },
+    {
+      "split": "val",
+      "before": 1623,
+      "after": 1612,
+      "removed": 11,
+      "reclassified": 0,
+      "retention_pct": 99.32
+    },
+    {
+      "split": "test",
+      "before": 1623,
+      "after": 1615,
+      "removed": 8,
+      "reclassified": 0,
+      "retention_pct": 99.51
+    }
+  ],
+  "review_reasons_complete": false,
+  "source_dataset_modified_by_b10": false,
+  "note": "Manual deletions happened before this script. Unknown reasons are never inferred."
+}

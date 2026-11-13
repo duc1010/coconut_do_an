@@ -1,0 +1,109 @@
+{
+  "step": "B11",
+  "mode": "DRY_RUN",
+  "source": "data\\classification\\processed\\dataset_crops_from_b5b6",
+  "output": null,
+  "method": "class-prioritized offline crop augmentation; TRAIN only",
+  "variants_per_flower": 8,
+  "variants_per_young": 1,
+  "variants_per_mature": 0,
+  "class_before_after": [
+    {
+      "split": "train",
+      "class_name": "mature_coconut",
+      "before": 5387,
+      "generated": 0,
+      "after": 5387
+    },
+    {
+      "split": "train",
+      "class_name": "young_coconut",
+      "before": 1566,
+      "generated": 1566,
+      "after": 3132
+    },
+    {
+      "split": "train",
+      "class_name": "coconut_flower",
+      "before": 57,
+      "generated": 456,
+      "after": 513
+    },
+    {
+      "split": "val",
+      "class_name": "mature_coconut",
+      "before": 1276,
+      "generated": 0,
+      "after": 1276
+    },
+    {
+      "split": "val",
+      "class_name": "young_coconut",
+      "before": 326,
+      "generated": 0,
+      "after": 326
+    },
+    {
+      "split": "val",
+      "class_name": "coconut_flower",
+      "before": 10,
+      "generated": 0,
+      "after": 10
+    },
+    {
+      "split": "test",
+      "class_name": "mature_coconut",
+      "before": 1274,
+      "generated": 0,
+      "after": 1274
+    },
+    {
+      "split": "test",
+      "class_name": "young_coconut",
+      "before": 333,
+      "generated": 0,
+      "after": 333
+    },
+    {
+      "split": "test",
+      "class_name": "coconut_flower",
+      "before": 8,
+      "generated": 0,
+      "after": 8
+    }
+  ],
+  "split_before_after": [
+    {
+      "split": "train",
+      "before": 7010,
+      "generated": 2022,
+      "after": 9032
+    },
+    {
+      "split": "val",
+      "before": 1612,
+      "generated": 0,
+      "after": 1612
+    },
+    {
+      "split": "test",
+      "before": 1615,
+      "generated": 0,
+      "after": 1615
+    }
+  ],
+  "method_counts": {
+    "horizontal_flip": 238,
+    "flip_rotation_minus_6": 257,
+    "subtle_darker_contrast": 280,
+    "flip_zoom_brightness": 273,
+    "rotation_plus_8": 239,
+    "rotation_minus_8": 250,
+    "mild_center_zoom": 237,
+    "subtle_brighter_saturation": 248
+  },
+  "generated_images": 2022,
+  "val_test_augmented": false,
+  "source_unchanged": true,
+  "scientific_note": "Generated variants are correlated with originals; cannot replace independent flower samples or independent evaluation."
+}

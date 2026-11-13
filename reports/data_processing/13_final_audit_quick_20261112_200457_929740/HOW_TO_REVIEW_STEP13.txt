@@ -1,0 +1,56 @@
+STEP 13 - FINAL DATASET AUDIT / REVIEW GUIDE
+Generated: 2026-11-12T20:05:04
+Status: QUICK_ONLY; structural_errors=0; warnings=1; mode=QUICK.
+
+BASELINES (DO NOT ALTER):
+  Detection B8 V3: data/detection/processed/dataset_split_one_class_v3
+  Classification B11 V1: data/classification/processed/dataset_classification_augmented_v1
+AFTER STEP 12:
+  Detection V4: data/detection/processed/dataset_split_one_class_v4
+  Classification V2: data/classification/processed/dataset_classification_augmented_v2
+SUPPLEMENT ONLY:
+  Detection: data/detection/processed/dataset_supplement_v1
+  Classification: data/classification/processed/dataset_supplement_v1
+
+CHECKS:
+  1. Each Detection image needs matching YOLO TXT, class 0 only, 5 values per bbox,
+     finite numeric values, positive dimensions, no image-boundary crossing.
+     An empty TXT is allowed as an image containing zero positive objects.
+  2. Classification folders must contain coconut_flower/mature_coconut/young_coconut.
+  3. BASELINE vs NEW: no original image/label lost or file-size changed;
+     --verify-bytes additionally verifies identical contents by SHA-256.
+  4. Every added file must also exist in its supplement-only dataset and vice versa.
+     The newly exported files are hash-compared with Step12 reviewed frame/crop work
+     (when those source artifacts are still present).
+  5. Video group IDs and splits are read from Step12 video_assignments.csv.
+  6. FULL mode: decode all V4/V2 images; check 1080x1080 for new Classification crops,
+     exact cross-split duplicates (SHA-256), near-duplicate candidates (pHash DCT 64-bit).
+  7. Cross-split pHash candidates need visual review; they are NOT confirmed errors.
+  8. A video can share tree/flower identity with an OLD dataset, even when pHash finds nothing.
+     A human must confirm this before describing the sets as independent.
+
+REPORTS:
+  before_after.csv                 numeric evidence per split and class
+  detection_statistics.csv        image / label / bbox statistics per split
+  classification_statistics.csv  crop counts by split and class
+  structural_issues.csv          actual annotation, image, or consistency failures
+  cross_split_duplicates.csv     exact/near candidates for human review
+  video_assignments_audit.csv    new provenance group, split, sample counts
+  new_file_inventory.csv         all added files and split/class tracking
+  figures/*.png                  visual before/after and issues
+  validation.json                machine-readable result and remaining limitations
+
+HOW TO INTERPRET STATUS:
+  FAIL: structural error or serious baseline-copy mismatch; do not train from this version.
+  REVIEW_REQUIRED: structurally clean, but new cross-split similarity candidates need review.
+  STRUCTURAL_PASS_PROVENANCE_PENDING: all automated checks passed; cannot prove old/new tree independence.
+  QUICK_ONLY: counters and structure were scanned, but not all pixels/hashes were checked.
+
+WARNING:
+  - Step12 has NO new augmentation. Dataset Classification V2 retains pre-existing
+    TRAIN augmented images inherited from Step11 V1.
+  - 4 source videos are NOT proof of 4 independent trees; verify manually.
+  - 169 Classification crops are a subset of approved Detection bboxes; the remainder
+    may have been rejected for Classification without invalidating the Detection label.
+  - Never move individual same-video frames randomly across TRAIN/VAL/TEST.
+  - This script is READ-ONLY for all source datasets; results go to a NEW report folder.

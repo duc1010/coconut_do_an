@@ -1,0 +1,142 @@
+{
+  "passed": true,
+  "detection": "data\\detection\\processed\\dataset_split_one_class_v4",
+  "classification": "data\\classification\\processed\\dataset_classification_augmented_v2",
+  "supplement_detection": "data\\detection\\processed\\dataset_supplement_v1",
+  "supplement_classification": "data\\classification\\processed\\dataset_supplement_v1",
+  "counts": [
+    {
+      "branch": "Detection",
+      "split": "train",
+      "class": "coconut_object",
+      "images_before": 1326,
+      "images_added": 0,
+      "images_after": 1326,
+      "boxes_before": 11655,
+      "boxes_added": 0,
+      "boxes_after": 11655
+    },
+    {
+      "branch": "Classification",
+      "split": "train",
+      "class": "coconut_flower",
+      "images_before": 513,
+      "images_added": 0,
+      "images_after": 513,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "train",
+      "class": "mature_coconut",
+      "images_before": 5387,
+      "images_added": 0,
+      "images_after": 5387,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "train",
+      "class": "young_coconut",
+      "images_before": 3132,
+      "images_added": 0,
+      "images_after": 3132,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Detection",
+      "split": "val",
+      "class": "coconut_object",
+      "images_before": 180,
+      "images_added": 55,
+      "images_after": 235,
+      "boxes_before": 1623,
+      "boxes_added": 193,
+      "boxes_after": 1816
+    },
+    {
+      "branch": "Classification",
+      "split": "val",
+      "class": "coconut_flower",
+      "images_before": 10,
+      "images_added": 46,
+      "images_after": 56,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "val",
+      "class": "mature_coconut",
+      "images_before": 1276,
+      "images_added": 22,
+      "images_after": 1298,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "val",
+      "class": "young_coconut",
+      "images_before": 326,
+      "images_added": 11,
+      "images_after": 337,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Detection",
+      "split": "test",
+      "class": "coconut_object",
+      "images_before": 180,
+      "images_added": 44,
+      "images_after": 224,
+      "boxes_before": 1623,
+      "boxes_added": 125,
+      "boxes_after": 1748
+    },
+    {
+      "branch": "Classification",
+      "split": "test",
+      "class": "coconut_flower",
+      "images_before": 8,
+      "images_added": 41,
+      "images_after": 49,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "test",
+      "class": "mature_coconut",
+      "images_before": 1274,
+      "images_added": 49,
+      "images_after": 1323,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    },
+    {
+      "branch": "Classification",
+      "split": "test",
+      "class": "young_coconut",
+      "images_before": 333,
+      "images_added": 0,
+      "images_after": 333,
+      "boxes_before": "",
+      "boxes_added": "",
+      "boxes_after": ""
+    }
+  ],
+  "no_augmentation": true
+}

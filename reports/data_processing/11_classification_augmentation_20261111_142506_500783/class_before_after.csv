@@ -1,0 +1,10 @@
+﻿split,class_name,before,generated,after
+train,mature_coconut,5387,0,5387
+train,young_coconut,1566,1566,3132
+train,coconut_flower,57,456,513
+val,mature_coconut,1276,0,1276
+val,young_coconut,326,0,326
+val,coconut_flower,10,0,10
+test,mature_coconut,1274,0,1274
+test,young_coconut,333,0,333
+test,coconut_flower,8,0,8

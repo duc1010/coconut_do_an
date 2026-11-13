@@ -1,0 +1,2 @@
+﻿severity,issue_type,component,file,details
+WARNING,OLD_NEW_TREE_IDENTITY_UNVERIFIED,Provenance,C:\coconut_do_an\data\data_bo_sung\step12_work\video_assignments.csv,4 video group_id values cannot establish that those trees/flowers are absent from old TRAIN/VAL/TEST; confirm with orchard records

@@ -1,0 +1,7 @@
+﻿branch,type,split_a,file_a,split_b,file_b,phash_distance,involves_step12_added,review_decision,review_note
+Classification,NEAR_PHASH_CANDIDATE,train,train/mature_coconut/130_jpg.rf.83df146611f6efb96d52ab2c83fb4ddf__box0004.jpg,val,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0005.jpg,0,False,PENDING,
+Classification,NEAR_PHASH_CANDIDATE,train,train/mature_coconut/130_jpg.rf.83df146611f6efb96d52ab2c83fb4ddf__box0007.jpg,val,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0007.jpg,2,False,PENDING,
+Classification,NEAR_PHASH_CANDIDATE,train,train/mature_coconut/130_jpg.rf.83df146611f6efb96d52ab2c83fb4ddf__box0008.jpg,val,val/mature_coconut/190_jpg.rf.0fb952ae54cc28149dd3f459d28c59f8__box0008.jpg,4,False,PENDING,
+Classification,NEAR_PHASH_CANDIDATE,train,train/mature_coconut/1150_jpg.rf.a18bc46dd332b11ccd8beb8bf80924ca__box0009.jpg,test,test/mature_coconut/1199_jpg.rf.a96ac9089a7c5d559b75b6ce31764bc9__box0006.jpg,4,False,PENDING,
+Classification,NEAR_PHASH_CANDIDATE,val,val/mature_coconut/549_jpg.rf.6d8be19a261b0d7e6ef1f7414e74076c__box0004.jpg,test,test/mature_coconut/194_jpg.rf.694f8f60d5472e40a7fabd10bb9da916__box0003.jpg,4,False,PENDING,
+Classification,NEAR_PHASH_CANDIDATE,train,train/mature_coconut/973_jpg.rf.1092a6bc61de6dc22594767c2efee4b1__box0005.jpg,test,test/mature_coconut/972_jpg.rf.5157bbb97e6a9aa08385fb279a2b27b5__box0004.jpg,4,False,PENDING,
