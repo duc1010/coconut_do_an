@@ -1,0 +1,19 @@
+Coconut Pipeline Video Moi V3.1
+
+1) Extract the ZIP in C:\coconut_do_an (on feature/global-reid-v2).
+2) Activate the current .venv if not already activated.
+3) Put NEW original MP4 at data\videos\cay_dua_05.mp4.
+4) Run just ONE command:
+
+python -m scripts.pipeline.run_coconut_final --video "data/videos/cay_dua_05.mp4"
+
+5) Read path printed by Terminal: outputs\pipeline_final\<auto_name>\final_results\KET_QUA_CUOI_CUNG.html
+
+Only one input video. No need old tracks.csv or any manual Re-ID review.
+Threshold default 0.90, up to 8 time-spaced crops per local track.
+No previous results or model checkpoints are overwritten.
+
+Optional model-free synthetic test:
+python .\tests\test_one_command.py
+
+Full Vietnamese guide: HUONG_DAN_PIPELINE_VIDEO_MOI.md
