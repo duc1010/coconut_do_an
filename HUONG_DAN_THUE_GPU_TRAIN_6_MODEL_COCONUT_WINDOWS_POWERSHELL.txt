@@ -1,0 +1,619 @@
+===============================================================================
+SỔ TAY THUÊ GPU VÀ TRIỂN KHAI TRAIN 6 MODEL COCONUT — WINDOWS + POWERSHELL
+Dành cho các thành viên tiếp nhận đồ án | Biên soạn: 19/11/2026
+===============================================================================
+
+MỤC TIÊU
+- Chuẩn bị một MÁY GPU THUÊ CHẠY WINDOWS 10/11 x64 hoặc Windows Server x64.
+- Dùng branch: experiment/coconut-6-models-attention, commit gốc a70bc28.
+- Detection V4: 3 model YOLOv5s+C3ECA, YOLOv8s+ECA, Faster R-CNN+CBAM.
+- Classification V2: MobileNetV2+ECA, ResNet50+CBAM, ResNet101+ECA.
+- 100 epoch/model, đầu vào Classification 1080×1080 trực tiếp.
+- Detection: toàn ảnh được LETTERBOX vào canvas 1080×1080 (thu/phóng
+  đồng tỷ lệ + padding, KHÔNG kéo giãn méo hình, KHÔNG chia tile).
+- Tuyệt đối không chỉnh sửa/ghi đè file nguồn trong data/.
+- Tài liệu này KHÔNG phải script tự cài tất cả; các khối lệnh được chạy
+  THEO THỨ TỰ, tại PowerShell. Dừng lại nếu có lỗi.
+
+PHẠM VI VÀ LƯU Ý TRƯỚC KHI TRẢ TIỀN THUÊ GPU
+! Nếu bên cho thuê dùng Ubuntu/Linux, KHÔNG chạy các lệnh Windows này.
+  Cần dùng hướng dẫn Linux riêng (SSH, bash, apt, venv...).
+! Thuê GPU NVIDIA, có quyền truy cập Windows qua Remote Desktop/RDP,
+  có driver NVIDIA dùng được, ổ đĩa và kết nối Internet đủ để tải data.
+! GPU 24GB có thể phải giảm batch; GPU 48GB trở lên dễ thử hơn đối với
+  ảnh 1080, nhưng KHÔNG bảo đảm bất kỳ card nào không bị OOM.
+! Nên có khoảng 100GB+ chỗ trống tùy dung lượng 2 dataset/zip, cache PNG
+  1080, pretrained weights, model checkpoints. Kiểm tra THỰC TẾ.
+! Không cài lại CUDA Toolkit tùy tiện: PyTorch CUDA wheel chứa các thư viện
+  runtime cần thiết. Driver NVIDIA bắt buộc; CUDA Toolkit/nvcc chỉ cần khi
+  phải tự biên dịch CUDA extension. Xem bước 03 và tài liệu chính thức.
+! Đây là project chưa được xác minh chạy liên tục 100 epoch trên GPU mới:
+  PHẢI chạy tất cả preflight và thử những batch đầu trước khi tin tưởng.
+! Không chia sẻ mật khẩu GitHub, token truy cập Drive/GitHub trong log.
+
+-------------------------------------------------------------------------------
+BƯỚC 00. TRƯỚC KHI THUÊ — GHI PHIÊN BẢN ĐANG CHẠY TRÊN MÁY GỐC
+-------------------------------------------------------------------------------
+Trên C:\coconut_do_an ở máy sinh viên hiện tại, PowerShell:
+
+  cd C:\coconut_do_an
+  git branch --show-current
+  git rev-parse HEAD
+  git -C third_party/yolov5 rev-parse HEAD
+  python --version
+  python -m pip show ultralytics torch torchvision numpy opencv-python
+
+LƯU lại kết quả vào nhóm. Đặc biệt quan trọng là:
+  (a) commit YOLOv5 thực tế; (b) phiên bản ultralytics đã PASS graph ở máy cũ.
+KHÔNG mặc định phiên bản mới nhất sẽ tương thích YOLOv8 custom trainer.
+
+-------------------------------------------------------------------------------
+BƯỚC 01. THUÊ / ĐĂNG NHẬP MÁY WINDOWS GPU
+-------------------------------------------------------------------------------
+- Chọn Windows x64 + NVIDIA GPU, đăng nhập qua Remote Desktop theo nhà cung cấp.
+- Mở Windows PowerShell (Run as Administrator khi cài phần mềm/driver).
+- Kiểm tra hệ điều hành, ổ đĩa, GPU:
+
+  Get-CimInstance Win32_OperatingSystem | Select-Object Caption,OSArchitecture
+  Get-PSDrive C | Select-Object Name,Used,Free
+  nvidia-smi
+
+KẾT QUẢ BẮT BUỘC: nvidia-smi thấy tên GPU, VRAM và Driver Version.
+Nếu 'nvidia-smi is not recognized' hoặc báo không có GPU:
+  (1) Kiểm tra nhà cung cấp đã gắn GPU và driver chưa;
+  (2) Yêu cầu nhà cung cấp cài driver NVIDIA phù hợp đúng card;
+  (3) Hoặc lấy driver từ https://www.nvidia.com/drivers/
+  (4) Khởi động lại nếu driver yêu cầu, chạy nvidia-smi lại.
+KHÔNG tiếp tục cài PyTorch khi hệ thống chưa nhận NVIDIA GPU.
+Lưu ý: 'CUDA Version' in trong nvidia-smi là mức CUDA driver hỗ trợ,
+KHÔNG có nghĩa máy đã cài CUDA Toolkit.
+
+-------------------------------------------------------------------------------
+BƯỚC 02. CÀI GIT + PYTHON 3.11 x64 + VS CODE + 7-ZIP + VISUAL C++
+-------------------------------------------------------------------------------
+Khuyến nghị Python 3.11 x64 cho môi trường triển khai mới.
+KHÔNG dùng Python mặc định không rõ phiên bản, KHÔNG dùng Python 32-bit.
+
+Thử kiểm tra WinGet:
+  winget --version
+
+Nếu có winget, chạy LẦN LƯỢT:
+  winget install --id Git.Git --exact --accept-package-agreements --accept-source-agreements
+  winget install --id Python.Python.3.11 --exact --accept-package-agreements --accept-source-agreements
+  winget install --id Microsoft.VisualStudioCode --exact --accept-package-agreements --accept-source-agreements
+  winget install --id 7zip.7zip --exact --accept-package-agreements --accept-source-agreements
+  winget install --id 'Microsoft.VCRedist.2015+.x64' --exact --accept-package-agreements --accept-source-agreements
+
+Nếu winget không có hoặc package cài lỗi, tải thủ công từ nguồn chính thức:
+  Python 3.11: https://www.python.org/downloads/
+  VS Code:    https://code.visualstudio.com/download
+  Git:        https://git-scm.com/downloads/win
+  7-Zip:      https://www.7-zip.org/
+  Visual C++: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+ĐÓNG PowerShell rồi mở lại để PATH được cập nhật; kiểm tra:
+  git --version
+  py -3.11 --version
+  code --version
+  & "$env:ProgramFiles\7-Zip\7z.exe" i | Select-Object -First 5
+
+Nếu 'py -3.11' không tồn tại, kiểm tra Python vừa cài trong Windows và
+Python Launcher/Windows Python Install Manager. Dùng đường dẫn python.exe
+3.11 thực tế; KHÔNG thay bằng Python 3.12/3.13 một cách vô ý.
+
+Tuỳ chọn: mở VS Code tại thư mục project sau khi clone:
+  code .
+  code --install-extension ms-python.python
+  code --install-extension ms-python.vscode-pylance
+Lựa chọn Python interpreter trong VS Code: C:\coconut_do_an\.venv\Scripts\python.exe
+Chỉ cài VS Code editor; KHÔNG cần cài toàn bộ Visual Studio IDE.
+
+-------------------------------------------------------------------------------
+BƯỚC 03. TẢI SOURCE ĐÚNG BRANCH TỪ GITHUB
+-------------------------------------------------------------------------------
+Trên PowerShell máy GPU (đã cài Git):
+
+  cd C:\
+  git clone --branch experiment/coconut-6-models-attention --single-branch https://github.com/duc1010/coconut_do_an.git C:\coconut_do_an
+  cd C:\coconut_do_an
+  git branch --show-current
+  git log -1 --oneline
+  git status --short
+
+Đúng branch là experiment/coconut-6-models-attention.
+Mốc đã lưu khi soạn tài liệu: a70bc28. Nếu nhóm đã có commit mới hơn,
+đối chiếu commit và changelog trước khi chạy. Repo có thể yêu cầu GitHub
+đăng nhập vì phân quyền; KHÔNG dán Personal Access Token lên chat/log.
+Nếu thư mục C:\coconut_do_an đã tồn tại, không clone chồng lên nó;
+kiểm tra git status/remote trước, hoặc chọn folder mới.
+
+CẦN CÓ hai file cấu hình:
+  configs\detection\proposed_attention_v4_100ep.yaml
+  configs\classification\proposed_attention_v2_100ep.yaml
+
+  Test-Path .\configs\detection\proposed_attention_v4_100ep.yaml
+  Test-Path .\configs\classification\proposed_attention_v2_100ep.yaml
+
+Cả hai phải là True. KHÔNG cần copy file *.patch lên máy GPU: code đã
+được commit trên Git. Thư mục third_party/yolov5 KHÔNG nằm trong repo Git.
+
+-------------------------------------------------------------------------------
+BƯỚC 04. TẠO .VENV RIÊNG VÀ CÀI PYTORCH CÓ CUDA
+-------------------------------------------------------------------------------
+  cd C:\coconut_do_an
+  py -3.11 -m venv .venv
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+  .\.venv\Scripts\Activate.ps1
+  python --version
+  python -m pip install --upgrade pip setuptools wheel
+  python -c "import sys; assert sys.version_info[:2] == (3,11), sys.version; print(sys.executable)"
+
+* Gợi ý bộ phiên bản PyTorch CÓ CUDA được trang PyTorch chính thức liệt kê
+  (một phương án cài, CHƯA phải bộ phiên bản đã GPU-test của project):
+
+  python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
+
+CHÚ Ý:
+- Cu128 cần GPU/driver phù hợp CUDA 12.8. Không áp dụng mù quáng cho mọi GPU.
+- Với GPU cũ hoặc driver khác, vào https://pytorch.org/get-started/locally/
+  chọn Windows / Pip / Python / CUDA phù hợp rồi dùng đúng lệnh ở đó.
+- Không chạy 'pip install torch' sau đó, vì có thể thay wheel CUDA.
+- Không cần riêng CUDA Toolkit để chạy PyTorch wheel; KHÔNG bắt buộc
+  nvcc --version phải hoạt động.
+
+Xác nhận thư viện thực sự thấy GPU:
+
+  python -c "import torch,torchvision; print('torch=',torch.__version__); print('torchvision=',torchvision.__version__); print('CUDA runtime=',torch.version.cuda); print('CUDA available=',torch.cuda.is_available()); assert torch.cuda.is_available(), 'PYTORCH CHUA NHAN GPU'; print('GPU=',torch.cuda.get_device_name(0)); print('VRAM GB=',round(torch.cuda.get_device_properties(0).total_memory/1024**3,2))"
+
+NẾU CUDA available=False: DỪNG, kiểm tra driver + Python + wheel.
+Nếu bài toán cần tự biên dịch extension CUDA, mới cân nhắc CUDA Toolkit
+https://developer.nvidia.com/cuda-downloads, chọn phiên bản tương thích.
+
+-------------------------------------------------------------------------------
+BƯỚC 05. CÀI THƯ VIỆN DỰ ÁN + ULTRALYTICS/YOLOv8
+-------------------------------------------------------------------------------
+Trong .venv đã kích hoạt, C:\coconut_do_an:
+
+  python -m pip install "numpy==1.26.4" "opencv-python==4.11.0.86"
+  python -m pip install ultralytics
+  python -m pip install torchmetrics pycocotools scikit-learn pandas matplotlib seaborn pillow PyYAML tqdm requests scipy psutil tensorboard GitPython pytest
+
+Nếu máy gốc đã ghi lại phiên bản Ultralytics đã PASS, ưu tiên dùng
+CHÍNH XÁC phiên bản đó thay vì bản mới nhất. Ví dụ cú pháp:
+  python -m pip install "ultralytics==PHIEN_BAN_DA_GHI_LAI"
+(Thay PHIEN_BAN_DA_GHI_LAI bằng số phiên bản THẬT, không copy nguyên ví dụ.)
+
+Kiểm tra:
+  python -m pip check
+  python -c "import torch, torchvision, ultralytics, torchmetrics, pycocotools, sklearn, PIL, yaml, cv2, pandas; print('Dependencies import OK'); print('ultralytics=',ultralytics.__version__); print('CUDA=',torch.cuda.is_available())"
+
+Nếu pip tự nâng cấp NumPy/OpenCV làm YOLOv5 cũ xung đột, kiểm tra
+  python -m pip show numpy opencv-python ultralytics
+  python -m pip check
+Không tự hạ/cài đè torch vô tội vạ; sửa theo lỗi thực tế, ghi lại phiên bản.
+
+-------------------------------------------------------------------------------
+BƯỚC 06. CLONE YOLOv5 V7.0 VÀ ĐĂNG KÝ C3ECA CHO DỰ ÁN
+-------------------------------------------------------------------------------
+  cd C:\coconut_do_an
+  New-Item -ItemType Directory -Force .\third_party | Out-Null
+  git clone --branch v7.0 --depth 1 https://github.com/ultralytics/yolov5.git .\third_party\yolov5
+  git -C .\third_party\yolov5 rev-parse HEAD
+  python -m pip install -r .\third_party\yolov5\requirements.txt
+  python -m pip install "numpy==1.26.4" "opencv-python==4.11.0.86"
+  python -m pip check
+
+LƯU Ý QUAN TRỌNG: nếu bản v7.0 tải về KHÔNG tương thích parser,
+phải lấy đúng commit YOLOv5 đã ghi ở BƯỚC 00 từ máy cũ, thay vì sửa bừa.
+Với một clone mới CHƯA sửa, kiểm tra read-only:
+
+  python -m src.coconut_det.models.yolov5_eca --check
+
+Nếu in 'compatible_parser: True' và 'already_patched: False':
+
+  python -m src.coconut_det.models.yolov5_eca --apply
+  python -m src.coconut_det.models.yolov5_eca --check
+
+Kỳ vọng sau áp dụng: 'already_patched: True'.
+Module C3ECA được thêm vào:
+  third_party\yolov5\models\common.py
+  third_party\yolov5\models\yolo.py
+và có hai bản sao lưu *.before_coconut_eca ngay bên cạnh.
+
+NẾU --check báo incompatible_parser: DỪNG, KHÔNG --apply.
+NẾU đã patched: KHÔNG --apply lần nữa.
+YOLOv5 dùng checkpoint .pt của nguồn tin cậy; project đặt môi trường
+cho phép deserialization cũ chỉ trong subprocess YOLOv5. Không mở
+pickle/checkpoint .pt đến từ người lạ.
+
+Kiểm thử Python của adapter:
+  python -m unittest discover -s tests -p "test_yolov5_eca_parser.py" -v
+
+-------------------------------------------------------------------------------
+BƯỚC 07. TẢI 2 DATASET TỪ GOOGLE DRIVE VỀ MÁY GPU
+-------------------------------------------------------------------------------
+DỮ LIỆU KHÔNG TỰ CÓ KHI git clone. Phải tải từ Google Drive của nhóm.
+Mở Chrome/Edge, đăng nhập tài khoản được cấp quyền vào thư mục Drive.
+ƯU TIÊN tải riêng hai dataset ĐÃ XỬ LÝ dưới dạng hai thư mục/ZIP:
+  dataset_split_one_class_v4
+  dataset_classification_augmented_v2
+KHÔNG nhầm thành v3 hay v1, KHÔNG dùng dữ liệu RAW để train trực tiếp.
+
+Tạo thư mục đựng file tải về (nằm ngoài source):
+  New-Item -ItemType Directory -Force C:\GPU_Downloads | Out-Null
+  Start-Process "https://drive.google.com/drive/u/0/my-drive"
+
+Trong trình duyệt: mở đúng link Drive nhóm đã chia sẻ; Download hai folder.
+Chờ tải hoàn tất. Google Drive có thể nén thành các ZIP tên khác nhau hoặc
+nhiều part; kiểm tra tất cả part trước khi giải nén.
+
+Liệt kê file đã tải trong Downloads:
+  Get-ChildItem "$env:USERPROFILE\Downloads" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 20 Name,Length,LastWriteTime
+
+Đặt các ZIP hoàn chỉnh vào C:\GPU_Downloads (dùng Explorer hoặc Move-Item).
+Ví dụ NẾU ZIP tên đúng như sau (thay bằng TÊN THỰC TẾ):
+  $DetZip = 'C:\GPU_Downloads\dataset_split_one_class_v4.zip'
+  $ClsZip = 'C:\GPU_Downloads\dataset_classification_augmented_v2.zip'
+  $SevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+  Test-Path $DetZip
+  Test-Path $ClsZip
+  & $SevenZip t $DetZip
+  & $SevenZip t $ClsZip
+
+BẮT BUỘC xem nội dung ZIP trước vì ZIP từ Drive có thể có/không có
+thư mục gốc, không được giải nén bừa gây lồng thêm một cấp:
+  & $SevenZip l $DetZip | Select-Object -First 45
+  & $SevenZip l $ClsZip | Select-Object -First 45
+
+CHỈ CHỌN MỘT KIỂU giải nén tương ứng:
+(A) Nếu ZIP ĐÃ chứa thư mục ngoài cùng 'dataset_split_one_class_v4'
+    và 'dataset_classification_augmented_v2', dùng:
+
+  New-Item -ItemType Directory -Force .\data\detection\processed | Out-Null
+  New-Item -ItemType Directory -Force .\data\classification\processed | Out-Null
+  & $SevenZip x $DetZip '-oC:\coconut_do_an\data\detection\processed' -y
+  & $SevenZip x $ClsZip '-oC:\coconut_do_an\data\classification\processed' -y
+
+(B) Nếu ZIP chứa NGAY 'train', 'val', 'test' không có thư mục dataset:
+
+  New-Item -ItemType Directory -Force .\data\detection\processed\dataset_split_one_class_v4 | Out-Null
+  New-Item -ItemType Directory -Force .\data\classification\processed\dataset_classification_augmented_v2 | Out-Null
+  & $SevenZip x $DetZip '-oC:\coconut_do_an\data\detection\processed\dataset_split_one_class_v4' -y
+  & $SevenZip x $ClsZip '-oC:\coconut_do_an\data\classification\processed\dataset_classification_augmented_v2' -y
+
+Nếu ZIP có cấu trúc khác hai kiểu trên, xác định chính xác cây folder
+trước rồi giải nén/chuyển file tương ứng. KHÔNG dùng cả A và B.
+KHÔNG cần tạo lại dataset hay sửa nhãn từ Drive.
+
+CẤU TRÚC ĐÚNG SAU GIẢI NÉN:
+  C:\coconut_do_an\data\detection\processed\dataset_split_one_class_v4\
+     train\images\   train\labels\
+     val\images\     val\labels\
+     test\images\    test\labels\
+
+  C:\coconut_do_an\data\classification\processed\dataset_classification_augmented_v2\
+     train\coconut_flower\, train\mature_coconut\, train\young_coconut\
+     val\coconut_flower\,   val\mature_coconut\,   val\young_coconut\
+     test\coconut_flower\, test\mature_coconut\, test\young_coconut\
+
+-------------------------------------------------------------------------------
+BƯỚC 08. KIỂM TRA CHÍNH XÁC ĐƯỜNG DẪN VÀ SỐ LƯỢNG ẢNH/NHÃN
+-------------------------------------------------------------------------------
+Chạy ở C:\coconut_do_an, .venv đang bật:
+
+  cd C:\coconut_do_an
+  $Det = 'C:\coconut_do_an\data\detection\processed\dataset_split_one_class_v4'
+  $Cls = 'C:\coconut_do_an\data\classification\processed\dataset_classification_augmented_v2'
+  Test-Path "$Det\train\images"
+  Test-Path "$Det\train\labels"
+  Test-Path "$Det\val\images"
+  Test-Path "$Det\val\labels"
+  Test-Path "$Det\test\images"
+  Test-Path "$Det\test\labels"
+  Test-Path "$Cls\train\coconut_flower"
+  Test-Path "$Cls\val\mature_coconut"
+  Test-Path "$Cls\test\young_coconut"
+
+TẤT CẢ PHẢI LÀ True.
+
+KIỂM ĐẾM CHÍNH XÁC THEO CODE DỰ ÁN (copy từ @' đến '@ | python -):
+
+@'
+from pathlib import Path
+import yaml
+from src.coconut_core.experiment_audit import validate_detection, validate_classification
+
+DE = Path('data/detection/processed/dataset_split_one_class_v4').resolve()
+CL = Path('data/classification/processed/dataset_classification_augmented_v2').resolve()
+expected_det = {
+    'train': (1326, 11655),
+    'val':   (235, 1816),
+    'test':  (224, 1748),
+}
+expected_cls = {
+    'train': {'coconut_flower': 513, 'mature_coconut': 5387, 'young_coconut': 3132},
+    'val':   {'coconut_flower': 56, 'mature_coconut': 1294, 'young_coconut': 337},
+    'test':  {'coconut_flower': 49, 'mature_coconut': 1320, 'young_coconut': 333},
+}
+for cfg_name, expected in [
+    ('configs/detection/proposed_attention_v4_100ep.yaml', DE),
+    ('configs/classification/proposed_attention_v2_100ep.yaml', CL),
+]:
+    with open(cfg_name, encoding='utf-8') as f:
+        cfg = yaml.safe_load(f)
+    actual = Path(cfg['data']['root']).resolve()
+    print('YAML:', cfg_name, '=>', actual)
+    assert actual == expected, f'SAI ROOT: {actual} != {expected}'
+    assert cfg['training']['epochs'] == 100, 'epochs != 100'
+
+d = validate_detection(DE)
+c = validate_classification(CL)
+print('\n=== DETECTION V4 ===')
+for sp, (n_img, n_box) in expected_det.items():
+    actual = d['splits'][sp]
+    print(sp.upper(), actual['images'], 'images;', actual['boxes'], 'boxes;',
+          actual['empty_labels'], 'empty labels')
+    assert (actual['images'], actual['boxes']) == (n_img, n_box), f'DETECTION SAI {sp}'
+assert sum(d['splits'][sp]['images'] for sp in expected_det) == 1785
+assert sum(d['splits'][sp]['boxes'] for sp in expected_det) == 15219
+print('\n=== CLASSIFICATION V2 ===')
+for sp, expected in expected_cls.items():
+    actual = c['splits'][sp]
+    print(sp.upper(), actual, 'total=', sum(actual.values()))
+    assert actual == expected, f'CLASSIFICATION SAI {sp}'
+assert sum(sum(v.values()) for v in c['splits'].values()) == 12421
+print('\nPASS: 1,785 detection images / 15,219 boxes; 12,421 classification crops')
+'@ | python -
+
+KẾT QUẢ ĐÚNG PHẢI LÀ:
+  Detection TRAIN 1326 images / 11655 boxes
+            VAL    235 images / 1816 boxes
+            TEST   224 images / 1748 boxes
+            TỔNG  1785 images / 15219 boxes
+  Classification TRAIN flower 513, mature 5387, young 3132 = 9032
+                 VAL   flower 56,  mature 1294, young 337 = 1687
+                 TEST  flower 49,  mature 1320, young 333 = 1702
+                 TỔNG  12421 crops
+
+Nếu thiếu ảnh: đối chiếu ZIP/Drive, kiểm tra lồng sai cấp folder, tải lại
+file thiếu. KHÔNG tự sửa dữ liệu/nhãn để ép số lượng khớp.
+Hai ảnh Detection có nhãn rỗng (VAL 1, TEST 1) theo dữ liệu đã kiểm tra.
+
+-------------------------------------------------------------------------------
+BƯỚC 09. KIỂM TRA ĐÚNG 1080 VÀ HÌNH HỌC, KHÔNG TRAIN
+-------------------------------------------------------------------------------
+  cd C:\coconut_do_an
+  python -m pytest -q tests/test_letterbox_1080.py
+  python -m unittest discover -s tests -p "test_yolov5_eca_parser.py" -v
+
+Classification preflight đọc/khoá kích thước TẤT CẢ crop:
+  python train_cls.py --config configs/classification/proposed_attention_v2_100ep.yaml --preflight
+
+Kỳ vọng:
+  NATIVE INPUT: 12421 images, size=(1080, 1080); no Resize transform
+  PRE-FLIGHT PASS. No model downloaded or trained.
+
+Detection preflight kiểm tra nhãn YOLO, số lượng, letterbox, YOLO ECA:
+  python train_det.py --config configs/detection/proposed_attention_v4_100ep.yaml --preflight
+
+Kỳ vọng:
+  YOLOv5 ECA: repository patch present.
+  YOLOv8 ECA: CPU graph forward passed.
+  PRE-FLIGHT PASS. No letterbox cache generated; no training started.
+
+Detection V4 ảnh nguồn KHÔNG cùng kích thước, không cần đồng bộ ảnh gốc.
+Khi train, mỗi ảnh Detection sẽ tạo một canvas 1080x1080 bằng cách
+THU PHÓNG CÙNG TỶ LỆ và thêm viền; KHÔNG bóp méo, KHÔNG cắt tile.
+Điều này VẪN là resize đồng tỷ lệ trong RAM/cache, không phải giữ nguyên
+số pixel của ảnh gốc. YOLO có thể làm tròn tensor nội bộ lên 1088.
+Classification V2 1080x1080 được nạp trực tiếp, không có Resize.
+
+-------------------------------------------------------------------------------
+BƯỚC 10. KIỂM TRA CÓ THỂ TÍNH TRÊN GPU (KHÔNG TRAIN 100 EPOCH)
+-------------------------------------------------------------------------------
+  nvidia-smi
+  python -c "import torch; assert torch.cuda.is_available(); a=torch.rand(256,256,device='cuda'); b=a@a; print('CUDA OPERATION PASS:', float(b.mean()), 'GPU:',torch.cuda.get_device_name(0))"
+
+Smoke test 3 classifier với MỘT ảnh giả lập 1080 (backward / AMP);
+để tiết kiệm VRAM, chạy từng model và giải phóng bộ nhớ giữa các lần:
+
+@'
+import gc
+import torch
+from src.coconut_cls.models.factory import build_model
+assert torch.cuda.is_available(), 'No CUDA GPU'
+for name in ('mobilenet_v2', 'resnet50', 'resnet101'):
+    print('SMOKE:', name, flush=True)
+    model = build_model(name, num_classes=3, pretrained=False,
+                        attention='proposed').cuda().train()
+    x = torch.zeros(1, 3, 1080, 1080, device='cuda')
+    with torch.autocast(device_type='cuda', enabled=True):
+        output = model(x)
+        loss = output.float().square().mean()
+    loss.backward()
+    print('PASS:', name, 'output:', tuple(output.shape),
+          'peak VRAM GB:', round(torch.cuda.max_memory_allocated()/1024**3,2), flush=True)
+    del loss, output, x, model
+    gc.collect()
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+'@ | python -
+
+Đây là SMOKE TEST forward/backward 3 CLASSIFIER, không thay dataset/weights.
+Nếu OOM, không có nghĩa dataset sai: GPU/batch/precision cần xem lại.
+Các bước preflight hiện có CHƯA bảo đảm YOLOv5/YOLOv8/Faster R-CNN
+train được toàn bộ 100 epoch; phải giám sát các batch đầu thực tế.
+
+Tạo báo cáo môi trường để nhóm tái lập sau này:
+  New-Item -ItemType Directory -Force .\runs\_setup_logs | Out-Null
+  python -m pip freeze | Out-File .\runs\_setup_logs\pip_freeze_gpu.txt -Encoding utf8
+  nvidia-smi | Out-File .\runs\_setup_logs\nvidia_smi.txt -Encoding utf8
+  git rev-parse HEAD | Out-File .\runs\_setup_logs\project_commit.txt -Encoding utf8
+  git -C third_party/yolov5 rev-parse HEAD | Out-File .\runs\_setup_logs\yolov5_commit.txt -Encoding utf8
+
+-------------------------------------------------------------------------------
+BƯỚC 11. KIỂM TRA CẤU HÌNH TRƯỚC KHI TRAIN
+-------------------------------------------------------------------------------
+  Select-String -Path .\configs\detection\proposed_attention_v4_100ep.yaml -Pattern 'root:|input_policy:|image_size:|epochs:|batch_size:|resume:'
+  Select-String -Path .\configs\classification\proposed_attention_v2_100ep.yaml -Pattern 'root:|image_size:|expected_native_size:|epochs:|batch_size:|gradient_accumulation:|resume:'
+
+Giá trị đúng tại commit a70bc28:
+  DET data.root   = data/detection/processed/dataset_split_one_class_v4
+      input_policy = letterbox_square_preserve_ratio
+      image_size   = 1080
+      epochs       = 100
+      batch         YOLOv5=2, YOLOv8=2, FasterRCNN=1
+  CLS data.root   = data/classification/processed/dataset_classification_augmented_v2
+      image_size   = null (KHÔNG resize; crop gốc đã 1080)
+      expected_native_size = [1080,1080]
+      epochs       = 100
+      batch_size   = 1; gradient_accumulation = 8
+  CẢ HAI early_stopping.enabled = false.
+
+Không sửa root thành đường dẫn Drive sau khi đã tải data vào đúng folder.
+Không ghi đè project.name đã có kết quả; thí nghiệm mới phải đổi tên.
+KHÔNG chỉnh image_size/augmentation để 'chạy cho được' mà không báo nhóm.
+
+-------------------------------------------------------------------------------
+BƯỚC 12. TRAIN CHÍNH THỨC 6 MODEL — CHẠY TUẦN TỰ, KHÔNG SONG SONG
+-------------------------------------------------------------------------------
+DỪNG nếu bất kỳ Preflight/Test nào chưa PASS. Trong PowerShell .venv:
+  cd C:\coconut_do_an
+
+Chạy Classification (3 model lần lượt):
+  python train_cls.py --config configs/classification/proposed_attention_v2_100ep.yaml
+
+Sau khi Classification xong, chạy Detection (3 model lần lượt):
+  python train_det.py --config configs/detection/proposed_attention_v4_100ep.yaml
+
+Hai lệnh này là LỆNH TRAIN THẬT 100 EPOCH, không có --preflight.
+Có thể đổi thứ tự hai nhóm, nhưng ĐỪNG chạy hai nhóm cùng lúc trên 1 GPU.
+Đặt PowerShell/RDP ở chế độ không sleep, hỏi nhà cung cấp về việc
+RDP disconnect có làm dừng tác vụ hay không. KHÔNG shutdown VM giữa train.
+
+Mở PowerShell thứ hai giám sát GPU:
+  nvidia-smi -l 5
+
+RẤT QUAN TRỌNG:
+- Theo dõi 1–2 batch đầu và epoch 1 của MỖI MODEL, xem loss/VRAM.
+- YOLOv5 custom graph còn phải thực sự thử train trên môi trường mới.
+- Detection lần đầu sẽ tạo cache PNG letterbox 1080 trong runs/;
+  có thể mất thời gian và nhiều dung lượng đĩa. Không đụng data gốc.
+- Phải có VRAM cho ResNet101 ở tensor 1080; batch 1 không có nghĩa
+  chắc chắn vừa GPU. Nếu CUDA out of memory: dừng; điều chỉnh có ghi
+  nhận batch/precision hoặc đổi GPU. Không xóa ảnh data.
+- Với YOLOv5 cũ + PyTorch mới, nếu lỗi chỉ do thư viện/format checkpoint,
+  ghi toàn bộ traceback và phiên bản; không chạy script tải/sửa lạ.
+- Mục tiêu 100 epoch không có nghĩa thành công nếu VM hết bộ nhớ hoặc tắt.
+
+-------------------------------------------------------------------------------
+BƯỚC 13. VỊ TRÍ OUTPUT, CHECKPOINT VÀ ĐÁNH GIÁ TEST
+-------------------------------------------------------------------------------
+Output mặc định từ YAML tại commit a70bc28:
+
+  runs\classification\proposed_attention_v2_full1080_100ep_01\
+     mobilenet_v2\
+     resnet50\
+     resnet101\
+
+  runs\detection\proposed_attention_v4_full1080_100ep_01\
+     _letterbox_1080_cache\
+     yolov5s\
+     yolov8s\
+     fasterrcnn_resnet50_fpn\
+
+Bên trong có best/last weights, metric CSV, architecture report (tùy model).
+Số TEST chỉ để đánh giá sau khi chọn best trên VAL. Không lấy TEST
+để chỉnh hyperparameter hoặc chọn checkpoint mới.
+Không tự chép checkpoint mới vào Pipeline V3 khi chưa chứng minh tốt hơn.
+
+Kiểm tra kết quả đã sinh:
+  Get-ChildItem .\runs\classification\proposed_attention_v2_full1080_100ep_01 -Recurse -File | Where-Object { $_.Name -match 'best|last|metrics|report' } | Select-Object FullName,Length
+  Get-ChildItem .\runs\detection\proposed_attention_v4_full1080_100ep_01 -Recurse -File | Where-Object { $_.Name -match 'best|last|metrics|results' } | Select-Object FullName,Length
+
+Nếu ngắt train, KHÔNG tự thay tên run rồi ghi đè. Xem checkpoint
+và cờ resume trong YAML; khôi phục YOLO/Classification có thể khác nhau,
+phải kiểm tra trạng thái từng model trước khi resume.
+
+-------------------------------------------------------------------------------
+BƯỚC 14. SAO LƯU KẾT QUẢ RA GOOGLE DRIVE TRƯỚC KHI TRẢ MÁY
+-------------------------------------------------------------------------------
+!!! Máy thuê GPU có thể bị XOÁ toàn bộ ổ C: khi hết hạn.
+!!! Đừng chỉ push code GitHub: weights/dataset/cache không nằm trong Git.
+
+Nên sao lưu:
+  - best.pt / last.pt / best_model.pth / last_checkpoint.pth của sáu model
+  - metrics.csv, val_metrics.csv, results.csv, test_report.txt
+  - architecture*.txt/csv/json, classes.json, experiment_config JSON/YAML
+  - pip_freeze_gpu.txt, nvidia_smi.txt, commit hash, log lỗi nếu có
+  - Không cần upload lại cache _letterbox_1080_cache nếu có đủ nguồn V4
+    và có thể tái tạo sau.
+
+Nếu dùng 7-Zip để đóng gói kết quả (loại cache khỏi bản lưu):
+
+  cd C:\coconut_do_an
+  $SevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+  & $SevenZip a -t7z -mx=1 C:\GPU_Downloads\coconut_6_models_results.7z '.\runs\classification\proposed_attention_v2_full1080_100ep_01' '.\runs\detection\proposed_attention_v4_full1080_100ep_01' '-xr!_letterbox_1080_cache'
+  & $SevenZip t C:\GPU_Downloads\coconut_6_models_results.7z
+
+Upload file nén lên Google Drive thư mục nhóm. Sau khi upload:
+  - Mở Drive kiểm tra file tồn tại và dung lượng hợp lý.
+  - Nếu có thể, tải thử lại một file checkpoint để xác nhận.
+  - Chỉ sau đó mới huỷ máy GPU thuê.
+
+-------------------------------------------------------------------------------
+BƯỚC 15. BẢNG XỬ LÝ LỖI NHANH
+-------------------------------------------------------------------------------
+[1] 'git clone' yêu cầu mật khẩu/login:
+    -> Dùng quyền repository của nhóm hoặc trình duyệt Git Credential Manager;
+       KHÔNG copy token công khai.
+[2] 'python' sai phiên bản / khác .venv:
+    -> chạy 'where.exe python', 'python --version',
+       'python -c "import sys;print(sys.executable)"'.
+[3] 'torch.cuda.is_available() False':
+    -> kiểm tra nvidia-smi, cài đúng CUDA wheel theo PyTorch.
+[4] 'No module named ultralytics / torchmetrics / pycocotools / pytest':
+    -> cài trong ĐÚNG .venv: python -m pip install <ten_goi>.
+[5] 'Unsupported YOLOv5 model parser layout':
+    -> thiếu đúng commit YOLOv5 dùng ở máy cũ; KHÔNG ép --apply.
+[6] YOLOv5 ECA missing:
+    -> --check; nếu tương thích, --apply; sau đó --preflight.
+[7] Missing images/labels hoặc count không khớp:
+    -> lỗi tải/giải nén Drive hoặc sai v4/v2; KHÔNG train.
+[8] Classification size không phải 1080:
+    -> tải nhầm bản Classification hoặc không đủ ảnh; KHÔNG sửa data.
+[9] 'CUDA out of memory':
+    -> ghi model/GPU/VRAM/batch rồi điều chỉnh batch hoặc đổi GPU;
+       nhớ lưu thông số mới để báo cáo, tránh thay kích thước tùy tiện.
+[10] Output directory already exists:
+     -> không ghi đè run. Kiểm tra resume hoặc đặt project.name MỚI.
+[11] RDP mất kết nối giữa train:
+     -> hỏi nhà cung cấp session có duy trì không; kiểm tra run/checkpoints.
+[12] Khi pip install xong mà CUDA mất:
+     -> pip show torch; có thể PyTorch CUDA đã bị package khác ghi đè.
+
+-------------------------------------------------------------------------------
+NGUỒN TÀI LIỆU ĐỂ KIỂM CHỨNG LẠI KHI PHIÊN BẢN THAY ĐỔI
+-------------------------------------------------------------------------------
+PyTorch CUDA Windows:    https://pytorch.org/get-started/locally/
+PyTorch official versions:https://pytorch.org/get-started/previous-versions/
+NVIDIA driver/Windows:   https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/
+Ultralytics quickstart:  https://docs.ultralytics.com/quickstart/
+YOLOv5 official repo:   https://github.com/ultralytics/yolov5
+Winget install:          https://learn.microsoft.com/en-us/windows/package-manager/winget/install
+Python Windows:          https://docs.python.org/3.11/using/windows.html
+VS Code:                 https://code.visualstudio.com/download
+
+DỪNG CUỐI CÙNG: chỉ tuyên bố 'GPU READY' nếu:
+[ ] Windows + nvidia-smi nhận NVIDIA GPU
+[ ] Python 3.11 x64 / project .venv / torch.cuda.is_available() True
+[ ] Source đúng branch/commit
+[ ] Ultralytics, YOLOv5 ECA, PyTorch, torchvision import/graph đều PASS
+[ ] Đường dẫn V4/V2 đúng, số lượng đúng 1785 / 12421
+[ ] Classification native size 1080; Detection full-scene letterbox 1080
+[ ] Unit tests + preflight đều PASS
+[ ] GPU không OOM ở smoke test, thử batch đầu các detector
+[ ] Đủ đĩa cho cache, checkpoints; kế hoạch backup Drive đã rõ
+
+Khi các ô trên đạt, tiến hành hai lệnh train ở BƯỚC 12.
+===============================================================================
