@@ -12,7 +12,7 @@ class CoconutDataModule:
     def __init__(
         self,
         data_dir,
-        image_size=224,
+        image_size=None,
         batch_size=8,
         num_workers=0
     ):

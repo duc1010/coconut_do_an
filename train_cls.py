@@ -35,6 +35,9 @@ from src.coconut_cls.models.factory import (
 from src.coconut_cls.training.engine import (
     TrainingEngine
 )
+from src.coconut_core.experiment_audit import (
+    validate_classification, describe_model, environment_metadata, write_json,
+)
 
 
 # ============================================================
@@ -63,7 +66,9 @@ def save_checkpoint(
     scheduler,
     best_val_acc,
     best_epoch,
-    no_improve_count
+    no_improve_count,
+    scaler_state=None,
+    architecture="baseline",
 ):
 
     checkpoint = {
@@ -73,7 +78,9 @@ def save_checkpoint(
         "scheduler_state_dict": scheduler.state_dict(),
         "best_val_acc": best_val_acc,
         "best_epoch": best_epoch,
-        "no_improve_count": no_improve_count
+        "no_improve_count": no_improve_count,
+        "scaler_state_dict": scaler_state,
+        "architecture": architecture,
     }
 
     torch.save(
@@ -566,12 +573,12 @@ def save_comparison(
     plt.close()
 
     # --------------------------------------------------------
-    # BEST MODEL
+    # BEST MODEL: choose by VALIDATION ONLY; test is held-out evidence.
     # --------------------------------------------------------
 
     best_index = (
         comparison_df[
-            "macro_f1"
+            "best_val_accuracy"
         ].idxmax()
     )
 
@@ -653,6 +660,50 @@ def save_comparison(
 # MAIN
 # ============================================================
 
+def verify_native_classification_sizes(data_root, expected_size=(1080, 1080)):
+    """Read image headers only; never resize or write dataset files.
+
+    Native-size batching requires all classification crops to share one shape.
+    """
+    from collections import Counter
+    from PIL import Image
+
+    data_root = Path(data_root)
+    extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+    sizes = Counter()
+    examples = {}
+    for split in ("train", "val", "test"):
+        for class_dir in sorted((data_root / split).iterdir()):
+            if not class_dir.is_dir():
+                continue
+            for image_path in class_dir.iterdir():
+                if not image_path.is_file() or image_path.suffix.lower() not in extensions:
+                    continue
+                with Image.open(image_path) as im:
+                    size = im.size
+                sizes[size] += 1
+                examples.setdefault(size, str(image_path))
+    if not sizes:
+        raise ValueError(f"Classification dataset contains no images: {data_root}")
+    if len(sizes) != 1:
+        breakdown = "; ".join(
+            f"{size}: {count} (e.g. {examples[size]})"
+            for size, count in sizes.most_common(8)
+        )
+        raise ValueError(
+            "Classification native-size batches require uniform crop shapes; "
+            f"found {len(sizes)} shapes. {breakdown}. Source data unchanged."
+        )
+    only_size, count = next(iter(sizes.items()))
+    if tuple(only_size) != tuple(expected_size):
+        raise ValueError(
+            f"Expected Classification V2 native images {tuple(expected_size)}, "
+            f"found {only_size}. No files have been changed."
+        )
+    print(f"NATIVE INPUT: {count} images, size={only_size}; no Resize transform")
+    return only_size
+
+
 def main():
 
     parser = argparse.ArgumentParser(
@@ -665,6 +716,8 @@ def main():
         type=str,
         required=True
     )
+    parser.add_argument("--preflight", action="store_true",
+                        help="Read-only dataset and architecture config check")
 
     args = parser.parse_args()
 
@@ -675,6 +728,22 @@ def main():
     config = Config(
         args.config
     )
+    architecture_cfg = config.get("architecture", {})
+    architecture = architecture_cfg.get("variant", "baseline")
+    if architecture not in ("baseline", "proposed"):
+        raise ValueError("architecture.variant must be baseline or proposed")
+    data_report = validate_classification(resolve_path(config.get("data", {})["root"]))
+    print("CLASSIFICATION DATASET VERIFIED (READ-ONLY):", data_report)
+    if config.get("data", {}).get("image_size") is None:
+        verify_native_classification_sizes(
+            resolve_path(config.get("data", {})["root"]),
+            expected_size=tuple(config.get("data", {})["expected_native_size"]),
+        )
+    if args.preflight:
+        print("PRE-FLIGHT PASS. No model downloaded or trained.")
+        return
+    if int(config.get("training", {}).get("epochs", 0)) != 100:
+        raise ValueError("New six-model experiment must train exactly 100 epochs")
 
     seed = config.get(
         "seed",
@@ -747,10 +816,11 @@ def main():
         / project_name
     )
 
-    project_dir.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    if project_dir.exists() and any(project_dir.iterdir()) and not checkpoint_cfg.get("resume", False):
+        raise FileExistsError(f"Experiment directory already contains results: {project_dir}. Change project.name")
+    project_dir.mkdir(parents=True, exist_ok=True)
+    if not checkpoint_cfg.get("resume", False):
+        write_json(project_dir / "run_metadata.json", environment_metadata(config.data, data_report))
 
     # ========================================================
     # DEVICE
@@ -784,10 +854,7 @@ def main():
         data_cfg["root"]
     )
 
-    image_size = data_cfg.get(
-        "image_size",
-        224
-    )
+    image_size = data_cfg.get("image_size")  # null = no resize in DataModule
 
     batch_size = data_cfg.get(
         "batch_size",
@@ -805,8 +872,8 @@ def main():
     )
 
     print(
-        "Image size:",
-        image_size
+        "Tensor input policy:",
+        "native / no resize" if image_size is None else f"resize to {image_size}"
     )
 
     print(
@@ -977,11 +1044,17 @@ def main():
             / "last_checkpoint.pth"
         )
 
-        # Nếu chạy experiment mới cùng tên
-        # thì không nối metrics cũ vào metrics mới.
-        if csv_path.exists():
-
-            csv_path.unlink()
+        # Fresh experiment must never overwrite a previous completed run.
+        # Resume retains metrics.csv and optimizer/scheduler states.
+        resume_requested = bool(checkpoint_cfg.get("resume", False))
+        resume = resume_requested and last_checkpoint_path.exists()
+        if csv_path.exists() and not resume:
+            raise FileExistsError(
+                f"Metrics exist but no matching resumable checkpoint: {csv_path}; "
+                "inspect output or choose a NEW project.name")
+        # If this model was never started, a multi-model resume can start it fresh.
+        if resume_requested and not resume:
+            print(f"No checkpoint yet for {model_name}: start a fresh 100-epoch run")
 
         # ----------------------------------------------------
         # SAVE CLASS ORDER
@@ -1008,13 +1081,25 @@ def main():
         model = build_model(
             model_name=model_name,
             num_classes=num_classes,
-            pretrained=True,
-            dropout=dropout
+            pretrained=(not resume),
+            dropout=dropout,
+            attention=architecture,
         )
 
-        model = model.to(
-            device
-        )
+        # Exact layer tree and trainable parameter counts for methodology report.
+        describe_model(model, model_dir, {
+            "model": model_name,
+            "architecture_variant": architecture,
+            "attention": ("ECA after features[18]" if model_name == "mobilenet_v2" else
+                          "CBAM after layer3" if model_name == "resnet50" else
+                          "ECA after layer3") if architecture == "proposed" else "none",
+            "class_names": class_names,
+            "existing_train_transform": str(data_module.train_dataset.transform),
+            "existing_val_transform": str(data_module.val_dataset.transform),
+            "model_input_size": "native/no_resize" if image_size is None else image_size,
+            "note": "No source images are rewritten or resized on disk.",
+        })
+        model = model.to(device)
 
         # ----------------------------------------------------
         # LOSS
@@ -1093,16 +1178,31 @@ def main():
         # EARLY STOPPING STATE
         # ----------------------------------------------------
 
-        best_val_acc = 0.0
+        best_val_acc = -1.0
         best_epoch = 0
         no_improve_count = 0
+        start_epoch = 1
+        if resume:
+            ck = torch.load(last_checkpoint_path, map_location=device, weights_only=False)
+            if ck.get("architecture") != architecture:
+                raise ValueError("Checkpoint architecture does not match configuration")
+            model.load_state_dict(ck["model_state_dict"])
+            optimizer.load_state_dict(ck["optimizer_state_dict"])
+            scheduler.load_state_dict(ck["scheduler_state_dict"])
+            if ck.get("scaler_state_dict"):
+                engine.scaler.load_state_dict(ck["scaler_state_dict"])
+            best_val_acc = float(ck["best_val_acc"])
+            best_epoch = int(ck["best_epoch"])
+            no_improve_count = int(ck["no_improve_count"])
+            start_epoch = int(ck["epoch"]) + 1
+            print(f"RESUME: {model_name} from epoch {start_epoch}")
 
         # ====================================================
         # TRAIN EPOCHS
         # ====================================================
 
         for epoch in range(
-            1,
+            start_epoch,
             epochs + 1
         ):
 
@@ -1240,7 +1340,9 @@ def main():
                 scheduler,
                 best_val_acc,
                 best_epoch,
-                no_improve_count
+                no_improve_count,
+                scaler_state=engine.scaler.state_dict(),
+                architecture=architecture,
             )
 
             # ---------------- PERIODIC CHECKPOINT ----------------
@@ -1264,7 +1366,9 @@ def main():
                     scheduler,
                     best_val_acc,
                     best_epoch,
-                    no_improve_count
+                    no_improve_count,
+                    scaler_state=engine.scaler.state_dict(),
+                    architecture=architecture,
                 )
 
                 print(
@@ -1275,8 +1379,8 @@ def main():
             # ---------------- EARLY STOPPING ----------------
 
             if (
-                no_improve_count
-                >= early_patience
+                early_cfg.get("enabled", True)
+                and no_improve_count >= early_patience
             ):
 
                 print(
@@ -1383,7 +1487,7 @@ def main():
 
             f.write(
                 f"Image Size: "
-                f"{image_size}\n"
+                f"{image_size if image_size is not None else 'native/no_resize'}\n"
             )
 
             f.write(

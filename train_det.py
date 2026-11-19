@@ -24,6 +24,17 @@ from torchvision.models.detection import (
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 
 from ultralytics import YOLO
+from src.coconut_core.experiment_audit import (
+    detection_dirs, validate_detection, detector_data_yaml,
+    environment_metadata, write_json, describe_model,
+)
+from src.coconut_det.models.attention import FPNAttention
+from src.coconut_det.training.yolo_attention import (
+    train_yolov5_proposed, train_yolov8_proposed,
+)
+from src.coconut_det.training.letterbox_1080 import (
+    letterbox_settings, inspect_full_scene, prepare_letterbox_cache,
+)
 
 
 # ============================================================
@@ -227,17 +238,9 @@ class FasterRCNNDataset(Dataset):
     ):
         self.root = Path(root)
 
-        self.image_dir = (
-            self.root
-            / "images"
-            / split
-        )
-
-        self.label_dir = (
-            self.root
-            / "labels"
-            / split
-        )
+        # Detection V4: train/images + train/labels, etc.
+        # Also accept legacy images/train layout for historical runs.
+        self.image_dir, self.label_dir = detection_dirs(self.root, split)
 
         self.images = get_image_files(
             self.image_dir
@@ -413,7 +416,8 @@ def calculate_prf(tp, fp, fn):
 # ============================================================
 
 def build_faster_rcnn(
-    image_size
+    image_size,
+    attention="none"
 ):
 
     weights = (
@@ -441,6 +445,12 @@ def build_faster_rcnn(
             2
         )
     )
+
+    if attention == "proposed":
+        # Existing ResNet50 + FPN retained; CBAM is applied to FPN P2-P5.
+        model.backbone.fpn = FPNAttention(model.backbone.fpn, channels=256)
+    elif attention != "none":
+        raise ValueError(f"Unknown Faster R-CNN attention: {attention}")
 
     return model
 
@@ -650,8 +660,14 @@ def train_faster_rcnn(
     )
 
     model = build_faster_rcnn(
-        image_size
+        image_size,
+        attention=("proposed" if config.get("architecture", {}).get("variant") == "proposed" else "none")
     )
+
+    describe_model(model, output_root / "fasterrcnn_resnet50_fpn",
+                   {"model": "Faster R-CNN ResNet50-FPN",
+                    "attention": ("CBAM on P2-P5 FPN" if config.get("architecture", {}).get("variant") == "proposed" else "none"),
+                    "tensor_input_size": image_size})
 
     model.to(device)
 
@@ -1070,7 +1086,7 @@ def train_faster_rcnn(
                 / f"epoch_{epoch}.pth"
             )
 
-        if no_improvement >= patience:
+        if config.get("early_stopping", {}).get("enabled", True) and no_improvement >= patience:
 
             print(
                 "\nEARLY STOPPING "
@@ -1560,17 +1576,7 @@ def load_test_items(
     data_root
 ):
 
-    image_dir = (
-        Path(data_root)
-        / "images"
-        / "test"
-    )
-
-    label_dir = (
-        Path(data_root)
-        / "labels"
-        / "test"
-    )
+    image_dir, label_dir = detection_dirs(data_root, "test")
 
     items = []
 
@@ -1681,6 +1687,14 @@ def evaluate_predictions(
         "fn":
             total_fn
     }
+
+
+# ============================================================
+# TEST: ORIGINAL FULL SCENE, UNIFORM-ASPECT 1080 LETTERBOX CANVAS
+# ============================================================
+# TEST labels and images are loaded from the same lossless 1080 working cache.
+# Each original V4 frame maps to exactly one canvas; no tiling or cropping.
+# All three detectors use the same canvas and bbox coordinate system.
 
 
 # ============================================================
@@ -1949,7 +1963,8 @@ def test_faster_rcnn(
     )
 
     model = build_faster_rcnn(
-        image_size
+        image_size,
+        attention=("proposed" if config.get("architecture", {}).get("variant") == "proposed" else "none")
     )
 
     checkpoint = torch.load(
@@ -2163,12 +2178,51 @@ def main():
         "--config",
         required=True
     )
+    parser.add_argument("--preflight", action="store_true",
+                        help="Validate V4 data and print experiment settings without training")
 
     args = parser.parse_args()
 
     config = load_yaml(
         args.config
     )
+
+    variant = config.get("architecture", {}).get("variant", "baseline")
+    if variant not in ("baseline", "proposed"):
+        raise ValueError("architecture.variant must be baseline or proposed")
+    data_root_check = resolve_path(config["data"]["root"])
+    report = validate_detection(data_root_check)
+    print("DATASET V4 VERIFIED (READ-ONLY):", report)
+
+    target_size = letterbox_settings(config)
+    if variant != "proposed":
+        raise ValueError(
+            "The 1080 full-scene experiment must train proposed Attention architectures. "
+            "Use a dedicated controlled config for baseline ablation."
+        )
+    inspection = inspect_full_scene(data_root_check, target_size)
+    print("FULL-SCENE 1080 LETTERBOX (PRESERVE ASPECT RATIO):", inspection)
+    print("Every original frame becomes ONE 1080x1080 canvas; no crop, no stretch.")
+    print("YOLO may pad/round the internal tensor to 1088 due to stride 32.")
+    # Check both third-party attention graphs BEFORE writing a potentially huge tile cache.
+    if "yolov5s" in config["models"]:
+        from src.coconut_det.models.yolov5_eca import patch_repo
+        repo_state = patch_repo(PROJECT_ROOT / "third_party" / "yolov5", apply=False)
+        if not repo_state.get("already_patched", False):
+            raise RuntimeError(
+                "YOLOv5 ECA is not installed in third_party/yolov5. "
+                "Run the explicit --check/--apply steps in docs before GPU training."
+            )
+        print("YOLOv5 ECA: repository patch present.")
+    if "yolov8s" in config["models"]:
+        from src.coconut_det.training.yolo_attention import smoke_yolov8_graph
+        smoke_yolov8_graph()
+        print("YOLOv8 ECA: CPU graph forward passed.")
+    if args.preflight:
+        print("PRE-FLIGHT PASS. No letterbox cache generated; no training started.")
+        return
+    if int(config["training"]["epochs"]) != 100:
+        raise ValueError("New six-model experiment must have exactly 100 epochs")
 
     seed = int(
         config["training"][
@@ -2211,25 +2265,22 @@ def main():
         ]
     )
 
-    output_root.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    if output_root.exists() and any(output_root.iterdir()) and not config["training"].get("resume", False):
+        raise FileExistsError(f"Nonempty experiment output {output_root}; choose new project.name")
+    output_root.mkdir(parents=True, exist_ok=True)
+    # Full images, not tiles. Both images and labels receive identical aspect-ratio
+    # preserving transforms. Cache lives under runs; original V4 is read-only.
+    cache_root = output_root / "_letterbox_1080_cache"
+    prepare_letterbox_cache(data_root_check, cache_root, target_size)
+    config["data"]["source_root"] = str(data_root_check)
+    config["data"]["root"] = str(cache_root)
+    config["data"]["image_size"] = target_size
+    config["data"]["yaml"] = str(detector_data_yaml(cache_root, output_root))
+    write_json(output_root / "run_metadata.json", environment_metadata(config, report))
 
-    data_root = resolve_path(
-        config["data"]["root"]
-    )
-
-    print(
-        f"Dataset: {data_root}"
-    )
-
-    print(
-        "Image size:",
-        config["data"][
-            "image_size"
-        ]
-    )
+    print(f"Original Detection V4 (read-only): {data_root_check}")
+    print(f"TRAIN/VAL/TEST full-scene letterbox 1080 working cache: {cache_root}")
+    print("One 1080x1080 canvas per original image, NO STRETCH, NO TILE CROP")
 
     print(
         "Models:",
@@ -2250,12 +2301,10 @@ def main():
 
         set_seed(seed)
 
-        trained_models[
-            "yolov5s"
-        ] = train_yolov5(
-            config,
-            output_root,
-            device
+        trained_models["yolov5s"] = (
+            train_yolov5_proposed(config, output_root, device)
+            if variant == "proposed"
+            else train_yolov5(config, output_root, device)
         )
 
         normalize_yolo_results(
@@ -2276,12 +2325,10 @@ def main():
 
         set_seed(seed)
 
-        trained_models[
-            "yolov8s"
-        ] = train_yolov8(
-            config,
-            output_root,
-            device
+        trained_models["yolov8s"] = (
+            train_yolov8_proposed(config, output_root, device)
+            if variant == "proposed"
+            else train_yolov8(config, output_root, device)
         )
 
         normalize_yolo_results(
@@ -2318,7 +2365,7 @@ def main():
     # ========================================================
 
     test_items = load_test_items(
-        data_root
+        cache_root  # TEST full scene letterboxed with transformed original labels
     )
 
     print(

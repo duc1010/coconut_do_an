@@ -1,0 +1,54 @@
+# Detection V4 preserved; every full frame is letterboxed (uniform scale + padding).
+# No crop/tile or aspect-ratio stretching. Same transform for boxes and pixels.
+# Source images/labels are NEVER overwritten; PNG working cache lives under runs/.
+# For YOLO stride32: imgsz=1080 can be internally rounded to 1088.
+project:
+  name: proposed_attention_v4_full1080_100ep_01
+  output_dir: runs/detection
+
+data:
+  root: data/detection/processed/dataset_split_one_class_v4
+  input_policy: letterbox_square_preserve_ratio
+  image_size: 1080
+  # train_det.py generates YOLO YAML from the 1080 full-scene cache.
+  yaml: null
+
+models:
+  - yolov5s
+  - yolov8s
+  - fasterrcnn_resnet50_fpn
+
+architecture:
+  variant: proposed  # C3ECA in YOLOv5; ECA P3 in YOLOv8; CBAM FPN in FasterRCNN
+
+training:
+  epochs: 100
+  seed: 42
+  resume: false
+
+early_stopping:
+  enabled: false
+  patience: 101
+  min_delta: 0.0001
+
+checkpoint:
+  save_every: 5
+
+evaluation:
+  confidence_threshold: 0.25
+  iou_threshold: 0.50
+  inference_confidence: 0.001
+  max_detections: 3000
+
+yolov5:
+  batch_size: 2
+
+yolov8:
+  batch_size: 2
+
+faster_rcnn:
+  batch_size: 1
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  num_workers: 2
+  amp: true

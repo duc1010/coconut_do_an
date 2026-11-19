@@ -15,17 +15,23 @@ class TransformFactory:
         0.225
     ]
 
+    @staticmethod
+    def _resize_if_requested(image_size):
+        # None = native pixels: do not resample the saved 1080x1080 crops.
+        # Existing baseline configs with image_size=224 still work as before.
+        if image_size is None:
+            return []
+        if not isinstance(image_size, int) or image_size <= 0:
+            raise ValueError("image_size must be a positive integer or null")
+        return [transforms.Resize((image_size, image_size))]
+
     @classmethod
     def train(
         cls,
-        image_size
+        image_size=None
     ):
 
-        return transforms.Compose([
-
-            transforms.Resize(
-                (image_size, image_size)
-            ),
+        return transforms.Compose(cls._resize_if_requested(image_size) + [
 
             transforms.RandomHorizontalFlip(
                 p=0.5
@@ -51,14 +57,10 @@ class TransformFactory:
     @classmethod
     def eval(
         cls,
-        image_size
+        image_size=None
     ):
 
-        return transforms.Compose([
-
-            transforms.Resize(
-                (image_size, image_size)
-            ),
+        return transforms.Compose(cls._resize_if_requested(image_size) + [
 
             transforms.ToTensor(),
 
