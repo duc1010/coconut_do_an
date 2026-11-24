@@ -1,71 +1,21 @@
-from torchvision import transforms
+"""Baseline input: same geometry for training and later inference."""
+from torchvision import transforms as T
+from src.coconut_core.image_geometry import letterbox_image
+
+class Letterbox:
+    def __init__(self,size): self.size=size
+    def __call__(self,im): return letterbox_image(im,self.size)[0]
 
 
-class TransformFactory:
+def build_transform(size, augment=False):
+    aug=[T.RandomHorizontalFlip(),T.RandomRotation(8)] if augment else []
+    return T.Compose([Letterbox(size),*aug,T.ToTensor(),
+                      T.Normalize([.485,.456,.406],[.229,.224,.225])])
 
-    MEAN = [
-        0.485,
-        0.456,
-        0.406
-    ]
 
-    STD = [
-        0.229,
-        0.224,
-        0.225
-    ]
-
-    @staticmethod
-    def _resize_if_requested(image_size):
-        # None = native pixels: do not resample the saved 1080x1080 crops.
-        # Existing baseline configs with image_size=224 still work as before.
-        if image_size is None:
-            return []
-        if not isinstance(image_size, int) or image_size <= 0:
-            raise ValueError("image_size must be a positive integer or null")
-        return [transforms.Resize((image_size, image_size))]
-
-    @classmethod
-    def train(
-        cls,
-        image_size=None
-    ):
-
-        return transforms.Compose(cls._resize_if_requested(image_size) + [
-
-            transforms.RandomHorizontalFlip(
-                p=0.5
-            ),
-
-            transforms.RandomRotation(
-                8
-            ),
-
-            transforms.ColorJitter(
-                brightness=0.1,
-                contrast=0.1
-            ),
-
-            transforms.ToTensor(),
-
-            transforms.Normalize(
-                cls.MEAN,
-                cls.STD
-            )
-        ])
-
-    @classmethod
-    def eval(
-        cls,
-        image_size=None
-    ):
-
-        return transforms.Compose(cls._resize_if_requested(image_size) + [
-
-            transforms.ToTensor(),
-
-            transforms.Normalize(
-                cls.MEAN,
-                cls.STD
-            )
-        ])
+# Compatibility only: old checkpoints and historical callers.
+def __getattr__(name):
+    if name == 'TransformFactory':
+        from .legacy_transforms import TransformFactory
+        return TransformFactory
+    raise AttributeError(name)

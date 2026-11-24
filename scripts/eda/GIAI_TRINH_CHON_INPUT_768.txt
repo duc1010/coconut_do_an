@@ -1,0 +1,227 @@
+COCONUT PROJECT | GIẢI TRÌNH LỰA CHỌN INPUT SIZE 768 × 768
+Baseline 6 model — experiment/coconut-6-models-attention
+Ngày lập: 24/11/2026
+======================================================================
+
+1. MỤC TIÊU VÀ PHẠM VI
+
+Lựa chọn một kích thước tensor đầu vào thống nhất cho YOLOv5s, YOLOv8s,
+Faster R-CNN, MobileNetV2, ResNet50 và ResNet101. Mục đích: kiểm soát
+biến độ phân giải khi so sánh các kiến trúc trong từng nhóm nhiệm vụ,
+đồng thời thống nhất quy tắc tiền xử lý khi triển khai pipeline video.
+Không so sánh trực tiếp mAP của detector với Accuracy của classifier.
+
+Giữ nguyên dataset cũ, nhãn và split. Không sử dụng dataset V3 Class Locked.
+Detection: data/detection/processed/dataset_split_one_class_v4
+Classification: data/classification/processed/dataset_classification_augmented_v2
+
+Nguồn số liệu: baseline_input_audit.json, trích nguyên đối tượng JSON từ log
+PowerShell Pasted text(5).txt do nhóm cung cấp. Script audit_baseline_input_size.py
+đọc kích thước ảnh và tọa độ nhãn YOLO ở TRAIN, không ghi đè dữ liệu, không train.
+Các kết quả sau resize là mô phỏng hình học trên toàn bộ 11.655 bbox train.
+Không dùng validation/test để tạo bảng thống kê này. Đây không phải kết quả
+thực nghiệm độ chính xác hoặc benchmark GPU.
+
+2. ĐẶC ĐIỂM DATASET THỰC TẾ
+
+Detection: 1.326 ảnh, 11.655 bbox, 138 kích thước ảnh khác nhau.
+Trung bình 8,79 bbox/ảnh. Không có ảnh nhãn rỗng, không phát hiện EXIF
+orientation khác chuẩn trong kết quả audit. Các kiểm tra này không bảo đảm
+nhãn đúng về ngữ nghĩa hoặc không có trùng lặp/rò rỉ giữa các split.
+
+Kích thước ảnh gốc thường gặp (W × H):
+  3024 × 4032    266 ảnh
+   612 × 408     264 ảnh
+  3072 × 4080    107 ảnh
+   612 × 459      83 ảnh
+   408 × 612      78 ảnh
+  4284 × 5712     64 ảnh
+   390 × 260      40 ảnh
+  2268 × 4032     33 ảnh
+  3213 × 5712     32 ảnh
+  129 kích thước khác: 359 ảnh
+
+Kích thước cạnh ngắn bbox gốc: min 7,27 px; P05 22,29 px;
+P10 28,00 px; P25 43,20 px; trung vị 76,00 px; P90 480,00 px.
+Ảnh gốc có độ phân giải và tỷ lệ khung hình rất khác nhau. Vì vậy không thể
+chọn input chỉ dựa trên kích thước ảnh phổ biến hoặc ảnh lớn nhất.
+
+Classification: 9.032 ảnh train; tất cả file ảnh có kích thước 1080 × 1080.
+  coconut_flower:    513 ảnh (5,68%)
+  mature_coconut:  5.387 ảnh (59,64%)
+  young_coconut:   3.132 ảnh (34,68%)
+Kích thước lưu trữ không chứng minh độ phân giải quang học thực của crop;
+ảnh có thể đã được upscale từ trước. Chưa đo chất lượng nội dung từng ảnh.
+Mất cân bằng lớp tồn tại; cần báo cáo Macro F1 cùng Accuracy khi đánh giá.
+
+3. PHƯƠNG PHÁP MÔ PHỎNG RESIZE
+
+Xét sáu ứng viên S = 416, 512, 640, 768, 960, 1088 (đều chia hết cho 32).
+Với ảnh gốc W × H, letterbox theo công thức:
+  r = min(S/W, S/H)
+  W' = round(W*r); H' = round(H*r)
+  pad_left = floor((S-W')/2); pad_top = floor((S-H')/2)
+  sx = W'/W; sy = H'/H
+  x' = sx*x + pad_left; y' = sy*y + pad_top
+  w_bbox' = sx*w_bbox; h_bbox' = sy*h_bbox
+  d = min(w_bbox', h_bbox')
+  padding (%) = 100 * (1 - W'*H'/S²)
+
+Tọa độ ảnh/bbox tính theo pixel; nếu nhãn YOLO chuẩn hóa, cần đổi về pixel
+trước phép biến đổi, rồi chuẩn hóa lại theo S. Sai khác nhỏ giữa sx và sy do
+làm tròn kích thước nguyên. Script audit chỉ tính kích thước hình học,
+không thực sự nội suy pixel. Khi triển khai nên dùng cùng hàm letterbox,
+interpolation và padding lúc train, val, test, inference; RGB (114,114,114),
+Lanczos là lựa chọn đề xuất của nhóm, không phải kết quả so sánh bộ lọc.
+
+Các mốc 8, 16, 24, 32 px là ngưỡng phân tích cạnh ngắn bbox, KHÔNG phải
+định nghĩa COCO small object (dựa trên diện tích), KHÔNG phải ngưỡng đảm bảo
+model phát hiện được đối tượng. YOLOv5s/v8s chuẩn có nhánh P3 stride 8;
+24 px tương ứng khoảng 3 khoảng cách lưới ở P3. Đây chỉ là trực giác kỹ thuật,
+không áp dụng như giới hạn cứng cho YOLO hay các kiến trúc còn lại.
+
+4. BẢNG SỐ LIỆU (tỷ lệ % trên 11.655 bbox train)
+
+ S       S²       <8px   <16px   <24px   <32px    P05    P50    Padding
+---------------------------------------------------------------------
+ 416    173056     0,63    9,31   24,38   36,96   12,96  40,94   29,07%
+ 512    262144     0,21    5,05   15,96   27,85   15,96  50,40   29,05%
+ 640    409600     0,07    2,17    8,44   18,83   19,94  63,05   29,02%
+ 768    589824     0,01    1,01    5,05   11,93   23,93  75,62   29,05%
+ 960    921600     0,00    0,45    2,17    6,16   29,92  94,52   29,04%
+1088   1183744     0,00    0,20    1,14    3,97   33,90 107,13   29,05%
+
+P05/P50 là phân vị 5%/50% của cạnh ngắn bbox sau letterbox, tính bằng px.
+Padding là trung bình theo ảnh, không theo bbox. Khoảng 29% padding ở tất cả
+ứng viên, do tỷ lệ khung hình nguồn; tăng S không khắc phục tỷ lệ padding.
+
+5. QUY TẮC LỰA CHỌN VÀ GIẢI THÍCH
+
+Đề xuất quy tắc kỹ thuật sau khi xem audit (không phải ngưỡng được xác lập
+trước thực nghiệm hoặc được paper chứng minh): chọn S nhỏ nhất trong các
+ứng viên sao cho tỷ lệ bbox cạnh ngắn <16 px không vượt 2% và tỷ lệ bbox
+<24 px không vượt 6%, đồng thời chia hết cho 32.
+
+ 416: không đạt cả hai mốc. 512: không đạt cả hai mốc.
+ 640: không đạt cả hai mốc (2,17%; 8,44%).
+ 768: đạt cả hai mốc (1,01%; 5,05%) — ứng viên nhỏ nhất đạt.
+ 960: đạt (0,45%; 2,17%), nhưng cần nhiều pixel hơn.
+1088: đạt (0,20%; 1,14%), nhưng cần nhiều pixel hơn nữa.
+
+Quy tắc là heuristic minh bạch, không được trình bày là tiêu chuẩn ngành.
+Phân tích độ nhạy: nếu thắt mốc <24 px xuống 5%, 768 không đạt và 960 là
+ứng viên nhỏ nhất đạt cả hai mốc. Nếu thắt xuống 2%, chọn 1088. Nếu yêu cầu
+<24 px không quá 9% và <16 px không quá 3%, 640 trở thành ứng viên nhỏ nhất.
+Điều này chứng minh lựa chọn phụ thuộc mục tiêu thiết kế chứ không phải
+một cực trị toán học duy nhất.
+
+5.1. So với 640: lợi ích tăng độ phân giải
+- 768 có thêm 44,00% pixel so với 640.
+- Bbox <16 px giảm 2,17% -> 1,01% (giảm 1,16 điểm phần trăm).
+- Bbox <24 px giảm 8,44% -> 5,05% (giảm 3,39 điểm phần trăm,
+  tương đương khoảng 40,2% tương đối, xấp xỉ 395 bbox ít rơi vào nhóm này).
+- Bbox <32 px giảm 18,83% -> 11,93% (giảm 6,90 điểm phần trăm).
+- Trung vị cạnh ngắn tăng từ 63,05 lên 75,62 px.
+
+5.2. So với 960 và 1088: giới hạn ngân sách pixel
+- 960 cần 921.600 pixel, cao hơn 768 56,25%. Tỷ lệ bbox <24 px chỉ
+  giảm thêm 2,88 điểm phần trăm, tương đương khoảng 336 bbox.
+- 1088 cần 1.183.744 pixel, cao hơn 768 khoảng 100,69% (2,007 lần).
+  Tỷ lệ bbox <24 px giảm thêm 3,91 điểm phần trăm so với 768.
+- Chọn 768 để giảm chi phí đầu vào, nhất là khi huấn luyện theo kế hoạch
+  sáu kiến trúc và còn phải triển khai inference video. Các lượt train thực
+  hiện tuần tự; không suy ra rằng tất cả sáu model dùng cùng VRAM.
+- Không phủ nhận 960/1088 có thể cho recall hoặc mAP cao hơn trong thực nghiệm.
+- S² chỉ là chỉ báo quy mô tensor, KHÔNG phải FLOPs, VRAM hoặc FPS đo được.
+Các số bbox xấp xỉ tính từ tỷ lệ đã làm tròn, không phải đếm lại nhãn.
+
+5.3. Classification và thống nhất kích thước
+- 768²/1080² = 50,57% số pixel của ảnh crop lưu trữ gốc; giảm 49,43% số pixel.
+  Đây không phải tỷ lệ thông tin hình ảnh giữ lại; chất lượng phân loại vẫn
+  phải kiểm chứng bằng Macro F1 và recall từng lớp.
+- 960 vẫn không cần upscale; 1088 cần upscale tất cả 9.032 ảnh train
+  Classification, nhưng nội suy không bổ sung chi tiết gốc.
+- Một số ảnh Detection thấp hơn 768 vẫn phải upscale, ví dụ 612 × 408.
+  Không dùng lập luận "768 không upscale bất kỳ ảnh nào".
+- 768 chia hết cho 32, nên phù hợp với quy tắc stride 32 của YOLO chuẩn,
+  và các backbone phân loại có thể dùng pooling thích ứng. Phải kiểm tra
+  tensor thực tế để tránh rectangular batching, multi-scale hoặc tự resize
+  khiến input không còn chính xác 768 × 768.
+- Không áp dụng 1080 vì YOLO có thể làm tròn lên 1088. Dùng cùng quy tắc
+  letterbox cho cả 6 không có nghĩa dùng cùng normalization: giữ normalization
+  đúng với từng pretrained model.
+
+6. VÍ DỤ RESIZE VÀ TRIỂN KHAI VIDEO
+
+Ảnh 3024×4032 -> 576×768 + padding 96px trái/phải.
+Ảnh 612×408 -> 768×512 + padding 128px trên/dưới.
+Ảnh crop 1080×1080 -> 768×768, không padding.
+Luồng: frame gốc -> letterbox 768 -> Detection -> bỏ padding và scale bbox
+ngược về frame gốc -> crop đối tượng từ frame gốc -> letterbox crop 768 ->
+Classification -> Tracking/Re-ID/Counting.
+Đảo tọa độ: x=(x'-pad_left)/sx, y=(y'-pad_top)/sy, clip về biên ảnh gốc.
+Không crop từ canvas detection đã thu nhỏ; tránh nội suy hai lần.
+Không lưu đè dataset. Train augmentation có thể thay đổi hình học bên trong
+canvas nhưng kích thước cuối của tensor phải giữ 768²; val/test không dùng
+augmentation ngẫu nhiên. Dùng cùng split trong từng nhóm.
+
+7. LIÊN HỆ VỚI 6 PAPER VÀ TÍNH CÔNG BẰNG
+
+768 là điều chỉnh của nhóm theo dataset và mục tiêu triển khai, không tuyên
+bố là kích thước được cả sáu paper chọn. Kiến trúc tham chiếu theo paper
+có thể giữ hoặc tái hiện gần đúng, nhưng ghi rõ thay đổi input, backbone,
+head, augmentation, optimizer và các thông số chưa công bố. So sánh với
+số liệu paper chỉ mang tính tham khảo do dữ liệu/nhiệm vụ khác nhau.
+Trong mỗi nhóm, cùng input 768 và cùng split giúp loại trừ một biến gây nhiễu;
+chưa đảm bảo kiểm soát mọi biến nếu optimizer, pretrained weights, augmentation,
+batch hoặc budget training khác nhau. Báo cáo các khác biệt. Nếu làm ablation
+Attention, baseline và proposed phải dùng cùng dữ liệu, input 768, protocol
+và chỉ thay module cần kiểm tra; không so baseline 768 với proposed 1080 rồi
+quy toàn bộ chênh lệch cho Attention.
+
+8. KẾ HOẠCH XÁC NHẬN TRÊN VALIDATION (CHƯA THỰC HIỆN)
+
+Thử 640, 768, 960 với cùng model tham chiếu (ví dụ YOLOv8s và ResNet50),
+cùng train/val, pretrained, seed, lịch train và effective batch nếu khả thi.
+Pilot cùng số epoch ngắn chỉ dùng sàng lọc; xác nhận lại với budget train đầy
+đủ trước khi kết luận. Nếu GPU cho phép, kiểm chứng thêm Faster R-CNN và
+ResNet101 vì có thể có độ nhạy độ phân giải/VRAM khác nhau. Đo trên cùng GPU:
+- Detection: mAP50, mAP50-95, recall và recall theo nhóm bbox nhỏ; định nghĩa
+  nhóm nhỏ cố định ở tọa độ gốc hoặc một mốc chuẩn, không đổi nhóm theo S.
+- Classification: Macro F1, Accuracy, recall từng lớp, confusion matrix.
+- Triển khai: latency p50/p95, FPS với batch=1, VRAM đỉnh và thời gian train;
+  warm-up, đồng bộ CUDA khi đo và ghi phiên bản phần mềm/phần cứng.
+- Chọn kích thước trên validation theo tiêu chí chất lượng/tốc độ đã thống
+  nhất trước khi chạy; test giữ kín để đánh giá cuối. Không bịa số mAP/FPS.
+
+9. KẾT LUẬN ĐỀ XUẤT VÀ CÂU TRẢ LỜI HỘI ĐỒNG
+
+Nhóm chọn 768 × 768 làm kích thước chung cho lượt baseline đầu tiên vì đây
+là ứng viên nhỏ nhất trong sáu kích thước khảo sát đạt các mốc hình học đề
+xuất: 98,99% bbox có cạnh ngắn ít nhất 16 px và 94,95% ít nhất 24 px.
+So với 640, tỷ lệ bbox dưới 24 px giảm khoảng 40,2% tương đối. So với 960,
+768 giảm 36% số pixel đầu vào; so với 1088, giảm khoảng 50,2%. Kích thước
+768 phù hợp stride 32 của YOLO và áp dụng chung được cho cả detector lẫn
+classifier. Nhóm giữ tỷ lệ ảnh bằng letterbox và sử dụng crop từ frame gốc
+khi triển khai. Đây là lựa chọn cân bằng dựa trên thống kê train, không phải
+kết luận 768 có độ chính xác cao nhất. Cần xác nhận bằng validation và đo
+hiệu năng thực tế trước khi khóa cấu hình cuối cùng.
+
+10. TỆP MINH CHỨNG VÀ TÁI LẬP
+
+baseline_input_audit.json — số liệu đầu vào trích từ log thực tế.
+ve_bieu_do_input_size.py — mã nguồn tạo biểu đồ và CSV từ JSON.
+bieu_do/01_phan_bo_kich_thuoc_anh.png — phân bố kích thước nguồn.
+bieu_do/02_ty_le_bbox_nho.png — tỷ lệ box nhỏ theo size.
+bieu_do/03_phan_vi_bbox.png — phân vị cạnh ngắn bbox.
+bieu_do/04_danh_doi_pixel_bbox.png — trade-off chi phí pixel và bbox nhỏ.
+bieu_do/05_ngan_sach_pixel_classification.png — ngân sách pixel crop.
+bieu_do/thong_ke_input_size.csv — bảng số liệu chi tiết.
+
+Lệnh chạy (tại thư mục chứa JSON và script):
+  python -m pip install matplotlib
+  python ve_bieu_do_input_size.py --audit baseline_input_audit.json --out bieu_do
+
+Không cần GPU hoặc dataset để tái tạo biểu đồ từ JSON đã có. Muốn đo lại từ
+ảnh gốc, chạy audit_baseline_input_size.py tại root dự án rồi dùng JSON mới.
+======================================================================

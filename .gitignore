@@ -56,3 +56,6 @@ third_party/yolov5/
 runs/
 
 outputs/
+
+# Clean vendor for Baseline V1
+third_party/yolov5_baseline/
