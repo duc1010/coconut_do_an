@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import time
+from .resources import Monitor
 from sqlalchemy import select, update
 from .db import DATA, ROOT, Job, Session, init, now, run_dir
 
@@ -48,14 +49,19 @@ def process(jid):
 
 def main():
     init()
+    monitor=Monitor(os.getpid());monitor.thread.start()
     # One worker instance only: interrupted jobs are marked failed, not silently rerun.
     with Session.begin() as s:s.execute(update(Job).where(Job.status=="running").values(status="failed",stage="interrupted",error="Worker restarted",finished_at=now()))
     while True:
         jid=claim()
         if not jid:time.sleep(1);continue
+        monitor.start_job(jid)
         try:process(jid)
         except Exception as e:
             change(jid,status="failed",stage="failed",error=str(e)[:500],finished_at=now())
             print(jid,e,flush=True)
+        finally:
+            try:monitor.finish_job(jid)
+            except OSError as e:print("Resource summary:",e,flush=True)
 
 if __name__=="__main__":main()

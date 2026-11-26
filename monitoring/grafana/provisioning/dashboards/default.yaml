@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: CoconutVision
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

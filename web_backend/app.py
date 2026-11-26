@@ -21,6 +21,9 @@ LATENCY=Histogram("coconut_http_request_seconds","HTTP response seconds")
 JOBS=Gauge("coconut_jobs","Jobs by status",["status"])
 CPU=Gauge("coconut_host_cpu_percent","Host CPU usage percent")
 RAM=Gauge("coconut_host_ram_bytes","Host RAM used bytes")
+WORKER_RSS=Gauge("coconut_worker_rss_bytes","Sampled worker process tree RSS bytes")
+GPU_UTIL=Gauge("coconut_gpu_utilization_percent","Sampled GPU utilization",["gpu"])
+GPU_MEM=Gauge("coconut_gpu_memory_used_bytes","Sampled GPU device memory used",["gpu"])
 
 @asynccontextmanager
 async def lifespan(app):
@@ -58,7 +61,11 @@ def read_csv(p):
 @app.get("/health")
 def health():
     with Session() as s: s.execute(select(func.count()).select_from(Job)).scalar()
-    return {"status":"ok","database":"connected","mode":"local"}
+    try:
+        worker=json.loads((DATA/"worker_metrics.json").read_text(encoding="utf-8"))
+        online=time.time()-worker["sample_time"]<15
+    except (OSError,ValueError,KeyError):online=False
+    return {"status":"ok","database":"connected","mode":"local","worker_online":online}
 
 @app.get("/metrics")
 def metrics():
@@ -67,6 +74,16 @@ def metrics():
             JOBS.labels(status).set(s.scalar(select(func.count()).select_from(Job).where(Job.status==status)))
     CPU.set(psutil.cpu_percent())
     RAM.set(psutil.virtual_memory().used)
+    GPU_UTIL.clear();GPU_MEM.clear()
+    WORKER_RSS.set(float("nan"))
+    try:
+        sample=json.loads((DATA/"worker_metrics.json").read_text(encoding="utf-8"))
+        if time.time()-sample["sample_time"]<15:
+            WORKER_RSS.set(sample["worker_rss_bytes"])
+            for g in sample["gpus"]:
+                GPU_UTIL.labels(g["index"]).set(g["utilization_percent"])
+                GPU_MEM.labels(g["index"]).set(g["memory_used_bytes"])
+    except (OSError,ValueError,KeyError):pass
     return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
 
 @app.post("/api/jobs",status_code=202)
@@ -118,7 +135,8 @@ def results(jid:str):
     for g in gallery:
         if g["representative_image"]:
             g["image_url"]=f"/api/jobs/{jid}/files/final_results/global_id_images/{g['representative_image']}"
-    return {"summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
+    resources=DATA/"uploads"/jid/"resource_summary.json"
+    return {"resources":read_json(resources) if resources.is_file() else {}, "summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
             "objects":gallery,"frames":frames,
             "video_url":f"/api/jobs/{jid}/files/final_results/"+("browser_result.mp4" if (final/"browser_result.mp4").is_file() else "result_global_reid.mp4"),
             "browser_encoded":(final/"browser_result.mp4").is_file(),

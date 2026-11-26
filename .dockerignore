@@ -1,0 +1,12 @@
+.git
+.venv
+**/node_modules
+**/dist
+outputs
+runs
+data
+models
+*.pt
+*.pth
+.env
+**/__pycache__

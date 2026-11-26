@@ -1,0 +1,28 @@
+name: Coconut Web Integration CI
+on:
+  push:
+    branches: [feature/web-local-deployment]
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r web_backend/requirements.txt httpx numpy opencv-python-headless
+      - run: python -m compileall -q web_backend scripts/pipeline
+      - run: python -m unittest discover -s tests -p test_web_api.py -v
+      - run: python -m unittest discover -s tests -p test_v3_offline.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: fontend/coconut-frontend/package-lock.json
+      - run: npm ci
+        working-directory: fontend/coconut-frontend
+      - run: npm run build
+        working-directory: fontend/coconut-frontend
+      - run: docker compose -f compose.yaml -f compose.gpu.yaml config -q
+      - run: docker compose build backend frontend

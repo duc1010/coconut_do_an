@@ -1,0 +1,28 @@
+name: Deploy approved local release
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feature/web-local-deployment'
+    runs-on: [self-hosted, coconut-local]
+    concurrency:
+      group: coconut-local-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy from configured persistent checkout
+        shell: pwsh
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_ROOT: ${{ vars.COCONUT_DEPLOY_ROOT }}
+        run: |
+          if (-not $env:DEPLOY_ROOT) { throw "Set COCONUT_DEPLOY_ROOT repository variable" }
+          Set-Location $env:DEPLOY_ROOT
+          if (git status --porcelain) { throw "Deployment checkout is dirty" }
+          git fetch origin feature/web-local-deployment
+          if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }
+          git checkout --detach $env:DEPLOY_SHA
+          if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }
+          docker compose -f compose.yaml -f compose.gpu.yaml up -d --build --wait
+          if ($LASTEXITCODE -ne 0) { throw "Deployment failed" }
+          Invoke-RestMethod http://127.0.0.1:8000/health
