@@ -1,4 +1,6 @@
 import csv
+import shutil
+import re
 import json
 import os
 import time
@@ -10,12 +12,13 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
 from .db import DATA, ROOT, Job, Review, Session, init, run_dir
 import psutil
 import yaml
 from . import model_profile as profiles
+from .forecast import forecast
 
 MAX_BYTES=int(os.environ.get("MAX_UPLOAD_MB","500"))*1024*1024
 REQUESTS=Counter("coconut_http_requests_total","HTTP requests",["method","status"])
@@ -33,7 +36,7 @@ async def lifespan(app):
     yield
 
 app=FastAPI(title="CoconutVision Local API",version="1.0",lifespan=lifespan)
-app.add_middleware(CORSMiddleware,allow_origins=os.environ.get("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(","),allow_methods=["GET","POST"],allow_headers=["*"])
+app.add_middleware(CORSMiddleware,allow_origins=os.environ.get("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(","),allow_methods=["GET","POST","DELETE"],allow_headers=["*"])
 
 @app.middleware("http")
 async def measure(request,call_next):
@@ -140,6 +143,63 @@ def jobs(limit:int=Query(100,ge=1,le=500)):
     with Session() as s:
         return [job_dict(j) for j in s.scalars(select(Job).order_by(Job.created_at.desc()).limit(limit))]
 
+def job_paths(jid):
+    if not re.fullmatch(r"web_[a-f0-9]{32}",jid):raise HTTPException(400,"Invalid job ID")
+    return DATA/"uploads"/jid,run_dir(jid)
+
+def folder_bytes(folder):
+    if not folder.is_dir() or folder.is_symlink():return 0
+    total=0
+    for root,dirs,files in os.walk(folder,followlinks=False):
+        dirs[:]=[d for d in dirs if not (Path(root)/d).is_symlink()]
+        for name in files:
+            p=Path(root)/name
+            try:
+                if not p.is_symlink():total+=p.stat().st_size
+            except OSError:pass
+    return total
+
+@app.get("/api/storage")
+def storage():
+    with Session() as s:
+        ids=list(s.scalars(select(Job.id)))
+    rows=[]
+    for jid in ids:
+        if re.fullmatch(r"web_[a-f0-9]{32}",jid):
+            paths=job_paths(jid)
+            rows.append({"id":jid,"bytes":sum(folder_bytes(p) for p in paths)})
+    return {"jobs":rows,"total_bytes":sum(r["bytes"] for r in rows),"scope":"Registered job input/output folders only"}
+
+@app.delete("/api/jobs/{jid}")
+def delete_job(jid:str,confirm:bool=Query(False)):
+    if not confirm:raise HTTPException(400,"Explicit confirmation required")
+    paths=job_paths(jid)
+    # Move only the selected job's directories out of active paths, then
+    # commit database removal. Retain renamed directories if cleanup fails.
+    moved=[]
+    try:
+        with Session.begin() as s:
+            j=s.get(Job,jid)
+            if not j:raise HTTPException(404,"Job not found")
+            if j.status not in ("completed","failed"):raise HTTPException(409,"Cannot delete an active job")
+            for p in paths:
+                if p.is_symlink() or not p.resolve().is_relative_to(p.parent.resolve()):
+                    raise HTTPException(409,"Unsafe storage path")
+                if p.exists():
+                    trash=p.with_name(".deleted_"+p.name+"_"+uuid.uuid4().hex)
+                    p.rename(trash);moved.append((p,trash))
+            s.execute(delete(Review).where(Review.job_id==jid))
+            s.delete(j)
+    except Exception:
+        for p,trash in reversed(moved):
+            if trash.exists() and not p.exists():trash.rename(p)
+        raise
+    leftovers=[]
+    for p,trash in moved:
+        try:shutil.rmtree(trash)
+        except OSError:leftovers.append(trash.name)
+    return {"deleted":True,"cleanup_pending":leftovers}
+
 @app.get("/api/jobs/{jid}")
 def job(jid:str):
     return get_job(jid)
@@ -152,10 +212,17 @@ def results(jid:str):
     gallery=read_csv(final/"global_id_images"/"global_id_image_index.csv")
     frames=read_csv(final/"frame_results.csv")
     for g in gallery:
+        gid=g["global_id"]
+        member_dir=final/"global_id_images"/"members"/gid
+        g["members"]=[{"name":p.stem,"url":f"/api/jobs/{jid}/files/final_results/global_id_images/members/{gid}/{p.name}"} for p in sorted(member_dir.glob("*.jpg"))] if re.fullmatch(r"G[0-9]+",gid) else []
         if g["representative_image"]:
             g["image_url"]=f"/api/jobs/{jid}/files/final_results/global_id_images/{g['representative_image']}"
+    summary=read_json(final/"yield_summary.json")
+    forecast_path=final/"harvest_forecast.json"
+    outlook=read_json(forecast_path) if forecast_path.is_file() else forecast(summary,origin="retrospective_display")
+    video_status=final/"browser_video_status.json"
     resources=DATA/"uploads"/jid/"resource_summary.json"
-    return {"model":profiles.metadata(jid),"resources":read_json(resources) if resources.is_file() else {}, "summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
+    return {"model":profiles.metadata(jid),"resources":read_json(resources) if resources.is_file() else {}, "summary":summary,"forecast":outlook,"video_status":read_json(video_status) if video_status.is_file() else {"status":"unknown"},"processing":read_json(final/"v3_processing_summary.json"),
             "objects":gallery,"frames":frames,
             "video_url":f"/api/jobs/{jid}/files/final_results/"+("browser_result.mp4" if (final/"browser_result.mp4").is_file() else "result_global_reid.mp4"),
             "browser_encoded":(final/"browser_result.mp4").is_file(),

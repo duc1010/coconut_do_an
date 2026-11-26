@@ -54,6 +54,42 @@ class WebTests(unittest.TestCase):
             self.assertEqual(r.status_code,409)
         with Session.begin() as s:s.add(Job(id="legacy-test",filename="old.mp4",status="completed"))
         self.assertEqual(self.client.get("/api/jobs/legacy-test").json()["model"]["origin"],"legacy_unknown")
+    def test_forecast_and_storage_delete(self):
+        from web_backend.forecast import forecast
+        from web_backend.db import DATA
+        outlook=forecast(dict(mature_coconut_unique=8,young_coconut_unique=4,coconut_flower_structures_unique=1,uncertain_global_ids=2))
+        self.assertEqual([w["estimated_fruits"] for w in outlook["windows"]],[8,4,7])
+        self.assertEqual(outlook["estimated_total"],19)
+        self.assertEqual(outlook["observed_fruit"],12)
+        j=self.upload().json()["id"]
+        self.assertEqual(self.client.delete("/api/jobs/"+j+"?confirm=true").status_code,409)
+        with Session.begin() as s:s.get(Job,j).status="completed"
+        self.assertGreater(self.client.get("/api/storage").json()["total_bytes"],0)
+        self.assertEqual(self.client.delete("/api/jobs/"+j).status_code,400)
+        self.assertEqual(self.client.delete("/api/jobs/"+j+"?confirm=true").status_code,200)
+        self.assertFalse((DATA/"uploads"/j).exists())
+        self.assertEqual(self.client.get("/api/jobs/"+j).status_code,404)
+    def test_worker_keeps_profile_and_encodes(self):
+        from web_backend import worker,model_profile
+        from web_backend.db import DATA
+        from contextlib import contextmanager
+        j=self.upload().json()["id"]
+        final=Path(TMP.name)/"worker-fixture"/"final_results"
+        final.mkdir(parents=True,exist_ok=True)
+        for name in ("yield_summary.json","global_inventory.csv","global_id_images/ALL_GLOBAL_IDS.html","result_global_reid.mp4"):
+            p=final/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("{}")
+        class FakeProcess:
+            stdout=["=== classification ===\n"]
+            def wait(self):return 0
+        @contextmanager
+        def fake_popen(*a,**kw):yield FakeProcess()
+        def fingerprint(p):
+            self.assertIsInstance(p,dict)
+            return dict(detection={},classification={},pipeline_source_sha256="test")
+        with patch("web_backend.worker.run_dir",return_value=final.parent),patch("web_backend.worker.subprocess.Popen",fake_popen),patch("web_backend.worker.profiles.fingerprint",side_effect=fingerprint),patch("web_backend.worker.save_forecast") as forecast_mock,patch("web_backend.worker.encode",return_value=True):
+            worker.process(j)
+            forecast_mock.assert_called_once_with(final)
+        self.assertEqual(self.client.get("/api/jobs/"+j).json()["status"],"completed")
     def test_invalid_upload(self):
         self.assertEqual(self.client.post("/api/jobs",files={"file":("a.jpg",b"abc","image/jpeg")}).status_code,415)
         self.assertEqual(self.client.post("/api/jobs",files={"file":("a.mp4",b"not an mp4 header","video/mp4")}).status_code,422)

@@ -1,11 +1,12 @@
 """Single GPU worker. Run separately from the API; no request blocks on inference."""
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
 from .resources import Monitor
+from .forecast import save_forecast
+from .video import encode
 from . import model_profile as profiles
 from sqlalchemy import select, update
 from .db import DATA, ROOT, Job, Session, init, now, run_dir
@@ -38,22 +39,20 @@ def process(jid):
     profiles.write_json_atomic(manifest,execution)
     cmd=[sys.executable,"-u","-m","scripts.pipeline.run_v3_offline",*profiles.worker_arguments(p,folder,jid,device)]
     with (folder/"worker.log").open("w",encoding="utf-8") as log:
-        with subprocess.Popen(cmd,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace") as p:
-            for line in p.stdout:
+        with subprocess.Popen(cmd,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace") as proc:
+            for line in proc.stdout:
                 log.write(line);log.flush()
                 m=re.match(r"=== ([a-z_]+) ===",line.strip())
                 if m:change(jid,stage=m.group(1))
-            if p.wait()!=0:raise RuntimeError("Pipeline failed; see worker.log on deployment host")
+            if proc.wait()!=0:raise RuntimeError("Pipeline failed; see worker.log on deployment host")
     if profiles.fingerprint(p)!={k:execution[k] for k in ("detection","classification","pipeline_source_sha256")}:
         raise RuntimeError("Checkpoint or pipeline source changed during inference; result not accepted")
     final=run_dir(jid)/"final_results"
     for name in ("yield_summary.json","global_inventory.csv","global_id_images/ALL_GLOBAL_IDS.html","result_global_reid.mp4"):
         if not (final/name).is_file():raise RuntimeError("Missing result: "+name)
-    ffmpeg=shutil.which("ffmpeg")
-    if ffmpeg:
-        change(jid,stage="browser_encoding")
-        result=subprocess.run([ffmpeg,"-nostdin","-y","-i",str(final/"result_global_reid.mp4"),"-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(final/"browser_result.mp4")],capture_output=True)
-        if result.returncode!=0:(final/"browser_result.mp4").unlink(missing_ok=True)
+    save_forecast(final)
+    change(jid,stage="browser_encoding")
+    encode(final)
     execution.update(status="verified",finished_at=now())
     profiles.write_json_atomic(manifest,execution)
     change(jid,status="completed",stage="completed",finished_at=now())

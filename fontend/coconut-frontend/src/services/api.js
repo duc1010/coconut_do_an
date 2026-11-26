@@ -20,3 +20,6 @@ export const appFeedback=body=>post("/api/feedback",body);
 export const reviews=()=>request("/api/feedback");
 export const annotations=(id,frame)=>request("/api/jobs/"+id+"/annotations/"+frame);
 export const saveAnnotations=(id,body)=>post("/api/jobs/"+id+"/annotations",body);
+
+export const storageUsage=()=>request("/api/storage");
+export const removeJob=id=>request("/api/jobs/"+id+"?confirm=true",{method:"DELETE"});
