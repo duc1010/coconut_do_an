@@ -57,6 +57,8 @@ class TestOffline(unittest.TestCase):
             self.assertEqual(tracker.update.call_count,3)
             self.assertEqual([r["frame"] for r in result],[1,3])
             self.assertEqual(detector.predict.call_count,2)
+            self.assertEqual(len(list((run/"tracking"/"detection_frames").glob("*.jpg"))),3)
+            self.assertFalse(detector.predict.call_args.kwargs["rect"])
 
     def test_frames_crops_and_render(self):
         with tempfile.TemporaryDirectory() as d:
@@ -80,6 +82,8 @@ class TestOffline(unittest.TestCase):
             v3.render(run,frames,meta,[],out)
             self.assertEqual(v3.read_csv(out/"yield_summary.csv")[0]["status"],"NO_CLASSIFIED_OBSERVATIONS")
             self.assertEqual(v3.read_csv(out/"global_inventory.csv"),[])
+            self.assertEqual(len(list((out/"annotated_frames").glob("*.jpg"))),4)
+            self.assertEqual(len(v3.read_csv(out/"frame_results.csv")),4)
 
     def test_v2_reid_interface_and_temporal_guard(self):
         from scripts.pipeline.auto_reid_yield import run_auto
@@ -146,9 +150,33 @@ class TestOffline(unittest.TestCase):
                     "--cls-weights","cls.pth","--device","auto","--no-quality-filter"])
             settings=json.loads((out.parent/"pipeline_settings.json").read_text(encoding="utf-8"))
             self.assertEqual(settings["device"],"auto")
+            self.assertEqual(settings["detector_config"]["imgsz"],768)
+            self.assertEqual(settings["cls_size"],768)
+            self.assertEqual(detector.predict.call_args.kwargs["imgsz"],768)
             self.assertEqual(settings["resolved_device"],"cpu")
             self.assertEqual(json.loads((out.parent/"run_status.json").read_text())["status"],"COMPLETED")
             self.assertTrue((out/"result_global_reid.mp4").is_file())
+
+    def test_per_frame_annotation_and_interpolation_not_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            frames=[]
+            for fr in range(1,4):
+                name=f"{fr}.jpg"
+                v3.imwrite(run/name,np.full((64,64,3),30,np.uint8))
+                frames.append(dict(frame=fr,time_seconds=(fr-1)/10,image_path=name,accepted=fr!=2))
+            out=run/"final_results"
+            out.mkdir()
+            v3.write_csv(out/"global_id_mapping.csv",v3.MAP,[dict(local_track_id=1,global_id="G1",merged_track_count=1)])
+            v3.write_csv(out/"global_inventory.csv",v3.INV,[dict(global_id="G1",final_class="mature_coconut",status="CONFIRMED",class_confidence=.95)])
+            overlay=v3.smooth_tracks([row(1,1),row(3,1)])
+            v3.render(run,frames,dict(width=64,height=64,fps=10),overlay,out)
+            data=v3.read_csv(out/"frame_results.csv")
+            self.assertEqual([int(r["mature_observed"]) for r in data],[1,0,1])
+            self.assertEqual([int(r["interpolated_boxes"]) for r in data],[0,1,0])
+            self.assertEqual(len(v3.read_csv(out/"frame_objects.csv")),3)
+            img=v3.imread(out/"annotated_frames"/"frame_00000001.jpg")
+            self.assertGreater(int(img[10,20,1]),100)
 
     def test_invalid_arguments(self):
         with self.assertRaises(SystemExit):

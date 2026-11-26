@@ -162,6 +162,8 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     """
     directory = run/"tracking"
     directory.mkdir()
+    det_images=directory/"detection_frames"
+    det_images.mkdir()
     observed = []
     seen = set()
     detection_rows = []
@@ -172,12 +174,13 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         good = [i for i,r in enumerate(block) if r["accepted"]]
         predictions = detector.predict(source=[images[i] for i in good],
                     imgsz=int(cfg["imgsz"]), conf=float(cfg["conf"]), iou=float(cfg["iou"]),
-                    device=device, verbose=False) if good else []
+                    device=device, rect=False, verbose=False) if good else []
         if len(predictions) != len(good):
             raise RuntimeError("Detection batch size mismatch")
         by_index = dict(zip(good,predictions))
         for i,(r,img) in enumerate(zip(block,images)):
             detections = []
+            det_view=img.copy()
             if i in by_index:
                 for box in by_index[i].boxes:
                     if int(box.cls.item()) != int(cfg["class_id"]):
@@ -189,6 +192,13 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     conf = float(box.conf.item())
                     detections.append(([a,b,c-a,d-b],conf,"coconut"))
                     detection_rows.append(dict(frame=r["frame"],confidence=conf,**dict(zip(BOX,rect))))
+                    x1,y1,x2,y2=map(int,rect)
+                    cv2.rectangle(det_view,(x1,y1),(min(w-1,x2),min(h-1,y2)),(0,200,255),2)
+                    cv2.putText(det_view,f"coconut_object {conf:.2f}",(x1,max(16,y1-6)),
+                                cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),2)
+            state=f"detections={len(detections)}" if r["accepted"] else "FILTERED: "+r.get("reason","quality/stride")
+            cv2.putText(det_view,f"Frame {r['frame']} | {state}",(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
+            imwrite(det_images/f"frame_{r['frame']:08d}.jpg",det_view,95)
             for track in tracker.update(detections,img):
                 # Do not count or crop Kalman-only predictions or rejected frames.
                 if not r["accepted"] or track["predicted"] or track["missed_frames"] != 0:
@@ -365,7 +375,7 @@ def empty_result(out,run,frames,observed,args):
 
 
 def render(run,frames,meta,overlay,out):
-    """Rebuild all decoded frames at nominal original FPS; no extra detection.
+    """Save each final annotated frame and rebuild MP4 at nominal original FPS.
     Interpolated boxes are visibly distinguished and never count as observations.
     """
     mapping={int(r["local_track_id"]):r["global_id"] for r in read_csv(out/"global_id_mapping.csv")}
@@ -373,32 +383,70 @@ def render(run,frames,meta,overlay,out):
     byframe=defaultdict(list)
     for r in overlay:
         byframe[int(r["frame"])].append(r)
+    detection_counts=defaultdict(int)
+    detection_file=run/"tracking"/"detections.csv"
+    if detection_file.is_file():
+        for det in read_csv(detection_file):
+            detection_counts[int(det["frame"])]+=1
+    images=out/"annotated_frames"
+    images.mkdir()
+    frame_rows=[]
+    object_rows=[]
     w,h=meta["width"],meta["height"]
-    # Some MP4 encoders require even dimensions. Pad rather than crop.
     ow,oh=w+w%2,h+h%2
     writer=cv2.VideoWriter(str(out/"result_global_reid.mp4"),cv2.VideoWriter_fourcc(*"mp4v"),
                            meta["fps"],(ow,oh))
     if not writer.isOpened():
         raise RuntimeError("Cannot initialize MP4 writer")
+    colors={"mature_coconut":(0,200,0),"young_coconut":(255,180,0),
+            "coconut_flower":(200,80,220),"uncertain":(0,180,255)}
     try:
         for r in frames:
+            fr=r["frame"]
             img=imread(run/r["image_path"])
-            for t in byframe[r["frame"]]:
-                gid=mapping.get(int(t["track_id"]))
-                info=inventory.get(gid)
-                if info is None:
-                    continue
+            observed_ids={c:set() for c in CLASSES}
+            unknown_ids=set()
+            interpolated=0
+            drawn=0
+            for t in byframe[fr]:
+                tid=int(t["track_id"])
+                gid=mapping.get(tid,"")
+                info=inventory.get(gid,{})
+                status=info.get("status","UNCLASSIFIED")
+                label_class=info.get("final_class","uncertain")
+                confirmed=status.startswith("CONFIRMED") and label_class in CLASSES
                 rect=clip_box(box_of(t),w-1,h-1)
                 if rect is None:
                     continue
                 a,b,c,d=map(int,rect)
                 interp=t["overlay_type"]=="INTERPOLATED"
-                color=(0,180,255) if interp or not info["status"].startswith("CONFIRMED") else (0,200,0)
+                color=(0,180,255) if interp or not confirmed else colors[label_class]
                 cv2.rectangle(img,(a,b),(c,d),color,2)
-                label=f"{gid} {info['final_class']}"+(" [interp]" if interp else "")
+                identity=gid if gid else f"L{tid}"
+                label=f"{identity} {label_class if confirmed else 'uncertain'}"+(" [interp]" if interp else "")
                 cv2.putText(img,label,(a,max(16,b-6)),cv2.FONT_HERSHEY_SIMPLEX,.5,color,2)
-            caption=f"V3 | frame {r['frame']}"+(" | filtered" if not r["accepted"] else "")
+                drawn+=1
+                if interp:
+                    interpolated+=1
+                elif confirmed:
+                    observed_ids[label_class].add(gid)
+                else:
+                    unknown_ids.add(identity)
+                object_rows.append(dict(frame=fr,time_seconds=r["time_seconds"],local_track_id=tid,
+                    global_id=gid,final_class=label_class if confirmed else "uncertain",
+                    class_confidence=info.get("class_confidence",""),status=status,
+                    overlay_type=t["overlay_type"],x1=a,y1=b,x2=c,y2=d))
+            caption=f"V3 | frame {fr} | boxes {drawn}"+(" | filtered" if not r["accepted"] else "")
             cv2.putText(img,caption,(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
+            imgfile=images/f"frame_{fr:08d}.jpg"
+            imwrite(imgfile,img,95)
+            frame_rows.append(dict(frame=fr,time_seconds=r["time_seconds"],accepted=r["accepted"],
+                filter_reason=r.get("reason",""),raw_image=r["image_path"],
+                detection_image=f"tracking/detection_frames/frame_{fr:08d}.jpg" if detection_file.is_file() else "",
+                annotated_image=imgfile.relative_to(run).as_posix(),raw_detections=detection_counts[fr],
+                mature_observed=len(observed_ids["mature_coconut"]),young_observed=len(observed_ids["young_coconut"]),
+                flower_observed=len(observed_ids["coconut_flower"]),uncertain_observed=len(unknown_ids),
+                interpolated_boxes=interpolated,drawn_boxes=drawn))
             if (ow,oh)!=(w,h):
                 img=cv2.copyMakeBorder(img,0,oh-h,0,ow-w,cv2.BORDER_CONSTANT,value=(0,0,0))
             writer.write(img)
@@ -413,20 +461,30 @@ def render(run,frames,meta,overlay,out):
             raise RuntimeError("Rendered video frame count mismatch")
     finally:
         cap.release()
+    write_csv(out/"frame_results.csv",list(frame_rows[0]),frame_rows)
+    write_csv(out/"frame_objects.csv",["frame","time_seconds","local_track_id","global_id","final_class",
+        "class_confidence","status","overlay_type",*BOX],object_rows)
+    if len(list(images.glob("frame_*.jpg")))!=len(frames):
+        raise RuntimeError("Annotated image count mismatch")
+    if detection_file.is_file() and len(list((run/"tracking"/"detection_frames").glob("frame_*.jpg")))!=len(frames):
+        raise RuntimeError("Detection image count mismatch")
+
 
 
 def report(out,meta,times,observed,overlay,index):
     row=read_csv(out/"yield_summary.csv")[0]
     stats=dict(**meta,confirmed_observations=len(observed),
         local_track_ids_observed=len({r["track_id"] for r in observed}),
-        selected_crops=len(index),interpolated_overlay_boxes=sum(r["overlay_type"]=="INTERPOLATED" for r in overlay),
+        selected_crops=len(index),annotated_frames=len(list((out/"annotated_frames").glob("frame_*.jpg"))),
+        interpolated_overlay_boxes=sum(r["overlay_type"]=="INTERPOLATED" for r in overlay),
         stage_seconds=times,model_validation="Not evaluated against physical-object ground truth")
     write_json(out/"v3_processing_summary.json",stats)
     items=[("Mature","mature_coconut_unique"),("Young","young_coconut_unique"),
            ("Flower structures","coconut_flower_structures_unique"),("Uncertain IDs","uncertain_global_ids")]
     cards="".join(f"<li>{label}: <b>{html.escape(row.get(key,'0'))}</b></li>" for label,key in items)
     links=" ".join(f'<a href="{f}">{f}</a>' for f in ["result_global_reid.mp4","yield_summary.csv",
-          "yield_summary.json","global_inventory.csv","global_id_mapping.csv","v3_processing_summary.json"]
+          "yield_summary.json","global_inventory.csv","global_id_mapping.csv","v3_processing_summary.json",
+          "frame_results.csv","frame_objects.csv"]
           if (out/f).is_file())
     (out/"KET_QUA_CUOI_CUNG.html").write_text(
         f"<!doctype html><html><meta charset='utf-8'><title>Coconut V3</title>"
@@ -436,7 +494,8 @@ def report(out,meta,times,observed,overlay,index):
         f"<p>Nominal harvest: mature 1–2 months; young 3–4 months (planning assumptions only). Flowers excluded.</p>"
         f"<p>{html.escape(row.get('method_note',''))}</p>"
         f"<p>Counts are visible-object estimates, not validated biological forecasts. Interpolated boxes are visualization only.</p>"
-        f"<p>{links}</p></body></html>",encoding="utf-8")
+        f"<p>{links}</p><p><a href='annotated_frames/'>Annotated frames</a> | "
+        f"<a href='../tracking/detection_frames/'>Detection frames</a> | <a href='../frames/'>Raw frames</a></p></body></html>",encoding="utf-8")
 
 
 def arguments(argv=None):
@@ -446,12 +505,13 @@ def arguments(argv=None):
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
     p.add_argument("--det-weights",default=None)
     p.add_argument("--cls-weights",default="models/classification/resnet101best.pth")
-    p.add_argument("--cls-size",type=int,default=224)
+    p.add_argument("--det-size",type=int,default=768)
+    p.add_argument("--cls-size",type=int,default=768)
     p.add_argument("--device",choices=["auto","cpu","cuda"],default="auto")
     p.add_argument("--max-frames",type=int,default=0)
     p.add_argument("--stride",type=int,default=1)
     p.add_argument("--detect-batch",type=int,default=4)
-    p.add_argument("--cls-batch",type=int,default=16)
+    p.add_argument("--cls-batch",type=int,default=2)
     p.add_argument("--min-blur",type=float,default=20.)
     p.add_argument("--min-mean",type=float,default=30.)
     p.add_argument("--max-mean",type=float,default=225.)
@@ -469,7 +529,7 @@ def arguments(argv=None):
     a=p.parse_args(argv)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}",a.run_name):
         p.error("run-name must contain only letters, digits, underscore or hyphen")
-    if min(a.stride,a.detect_batch,a.cls_batch,a.max_crops_per_track,a.min_crops)<1 or min(a.crop_size,a.cls_size)<64:
+    if min(a.stride,a.detect_batch,a.cls_batch,a.max_crops_per_track,a.min_crops)<1 or min(a.crop_size,a.cls_size,a.det_size)<64 or a.det_size%32!=0:
         p.error("Invalid batch, stride, crop count or image size")
     if a.max_frames<0 or a.interpolate_gap<0 or not 1<=a.jpeg_quality<=100:
         p.error("Invalid max-frames, interpolation gap or JPEG quality")
@@ -490,6 +550,7 @@ def main(argv=None):
     if not video.is_file() or video.suffix.lower()!=".mp4":
         raise FileNotFoundError(f"Original MP4 required: {video}")
     cfg=yaml.safe_load(path(args.config).read_text(encoding="utf-8"))
+    cfg["detector"]["imgsz"]=args.det_size
     weights=path(args.det_weights or cfg["detector"]["weights"])
     for f in (weights,path(args.cls_weights)):
         if not f.is_file():
@@ -521,6 +582,7 @@ def main(argv=None):
                 raise ValueError("Configured detection class not present")
             tracker=CoconutTracker(config=cfg["deepsort"],use_gpu=use_gpu)
             return track_frames(run,frames,meta,detector,tracker,cfg["detector"],args,device)
+        print(f"Detection input: {args.det_size}x{args.det_size} | Classification input: {args.cls_size}x{args.cls_size}",flush=True)
         observed=stage("detection_tracking",detection_tracking)
         overlay=stage("bbox_smoothing",lambda:smooth_tracks(observed,args.interpolate_gap,args.smooth_iou,args.smooth_strength))
         write_csv(run/"tracking"/"overlay_tracks.csv",[*TRACK,"overlay_type"],overlay)
