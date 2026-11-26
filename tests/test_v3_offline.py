@@ -1,0 +1,92 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import cv2
+import numpy as np
+from scripts.pipeline import run_v3_offline as v3
+
+
+def args(**kw):
+    values=dict(max_frames=0,stride=1,min_blur=20.,min_mean=30.,max_mean=225.,
+                max_clipped=.65,no_quality_filter=False,jpeg_quality=95,
+                detect_batch=2,max_crops_per_track=2,crop_size=64,video="test.mp4",
+                min_similarity=.90)
+    return SimpleNamespace(**(values|kw))
+
+
+def row(fr,tid,x=10):
+    return dict(frame=fr,time_seconds=(fr-1)/10,track_id=tid,x1=x,y1=10,x2=x+20,y2=30,
+                missed_frames=0,predicted=False)
+
+
+class TestOffline(unittest.TestCase):
+    def test_quality_filter(self):
+        blank=np.zeros((64,64,3),np.uint8)
+        self.assertIn("BLUR",v3.quality_reason(v3.quality_metrics(blank),args()))
+        self.assertEqual(v3.quality_reason(v3.quality_metrics(blank),args(no_quality_filter=True)),"")
+
+    def test_smoothing_is_render_only(self):
+        raw=[row(1,1),row(3,1,12),row(2,2,40)]
+        before=[dict(r) for r in raw]
+        result=v3.smooth_tracks(raw)
+        self.assertEqual(raw,before)
+        interp=[r for r in result if r["overlay_type"]=="INTERPOLATED"]
+        self.assertEqual([(r["frame"],r["track_id"]) for r in interp],[(2,1)])
+        self.assertTrue(interp[0]["predicted"])
+        self.assertEqual(len(v3.smooth_tracks([row(1,1),row(8,1)])),2)
+        self.assertEqual(len(v3.smooth_tracks([row(1,1),row(3,1,100)])),2)
+
+    def test_filter_does_not_compress_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            frames=[]
+            img=np.full((64,64,3),128,np.uint8)
+            for fr in range(1,4):
+                name=f"{fr}.jpg"
+                v3.imwrite(run/name,img)
+                frames.append(dict(frame=fr,time_seconds=(fr-1)/10,image_path=name,accepted=fr!=2))
+            detector=Mock()
+            detector.predict.side_effect=[[SimpleNamespace(boxes=[])],[SimpleNamespace(boxes=[])]]
+            tracker=Mock()
+            tracker.update.return_value=[dict(track_id=1,bbox=[10,10,30,30],missed_frames=0,predicted=False)]
+            cfg=dict(imgsz=768,conf=.25,iou=.5,class_id=0)
+            result=v3.track_frames(run,frames,dict(width=64,height=64),detector,tracker,cfg,args(),"cpu")
+            self.assertEqual(tracker.update.call_count,3)
+            self.assertEqual([r["frame"] for r in result],[1,3])
+            self.assertEqual(detector.predict.call_count,2)
+
+    def test_frames_crops_and_render(self):
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            video=run/"test.mp4"
+            writer=cv2.VideoWriter(str(video),cv2.VideoWriter_fourcc(*"mp4v"),10,(64,64))
+            self.assertTrue(writer.isOpened())
+            rng=np.random.default_rng(42)
+            for _ in range(4):
+                writer.write(rng.integers(0,256,(64,64,3),dtype=np.uint8))
+            writer.release()
+            frames,meta=v3.extract_frames(video,run,args(no_quality_filter=True))
+            self.assertEqual([r["frame"] for r in frames],[1,2,3,4])
+            self.assertEqual(meta["accepted_frames"],4)
+            obs=[row(fr,1) for fr in range(1,5)]
+            index=v3.select_crops(run,frames,obs,args())
+            self.assertEqual(len(index),2)
+            self.assertTrue(all((run/"crops"/r["image_path"]).is_file() for r in index))
+            out=run/"final_results"
+            v3.empty_result(out,run,frames,obs,args())
+            v3.render(run,frames,meta,[],out)
+            self.assertEqual(v3.read_csv(out/"yield_summary.csv")[0]["status"],"NO_CLASSIFIED_OBSERVATIONS")
+            self.assertEqual(v3.read_csv(out/"global_inventory.csv"),[])
+
+    def test_invalid_arguments(self):
+        with self.assertRaises(SystemExit):
+            v3.arguments(["--video","a.mp4","--run-name","../bad"])
+        with self.assertRaises(SystemExit):
+            v3.arguments(["--video","a.mp4","--run-name","ok","--stride","0"])
+
+
+if __name__=="__main__":
+    unittest.main()
