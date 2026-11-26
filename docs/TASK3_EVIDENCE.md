@@ -44,3 +44,6 @@ Do not run native and Docker simultaneously. Follow WEB_LOCAL_DEPLOYMENT.md; ver
 
 ## Demo checklist
 Upload recorded MP4, show queued status, completed annotated video (or precomputed historical example clearly labeled), gallery, counts and approximate forecast, correction, feedback, persistent History, metrics. Record actual screen. Do not claim the seven-fruit planning assumption is validated without field/source evidence.
+
+## Ground-truth detection F1
+Copy benchmark/ground_truth_frames_template.csv and independently label all coconut objects on selected frames, one row per box in original pixel coordinates (1-based frame). For a fully labeled frame with no objects, include one row with four empty coordinates. Then run python benchmark/detection_eval.py --runs <precision runs.csv> --gt <labeled frames.csv>. It writes detection_f1.csv and prints pooled precision/recall/F1 at IoU 0.5, using detector predictions at the same configured confidence. It does not calculate mAP, classification F1, or Re-ID accuracy. Do not use uncorrected model output as ground truth.
