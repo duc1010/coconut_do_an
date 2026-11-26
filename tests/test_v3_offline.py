@@ -210,6 +210,32 @@ class TestOffline(unittest.TestCase):
         new,_=refine([target,a,b],neighbor_pairs(obs[:3],mapping))
         self.assertEqual(new[0]["final_class"],"uncertain")
 
+    def test_all_global_id_images_including_singletons(self):
+        from scripts.pipeline.export_global_id_images import export_global_images
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            out=run/"final_results"
+            out.mkdir()
+            crops=run/"crops"
+            crops.mkdir()
+            index=[]
+            for tid in (1,2,3):
+                file=f"{tid}.jpg"
+                v3.imwrite(crops/file,np.full((64,64,3),tid*40,np.uint8))
+                index.append(dict(track_id=tid,frame=tid,image_path=file))
+            v3.write_csv(crops/"crop_index.csv",v3.INDEX,index)
+            v3.write_csv(out/"global_id_mapping.csv",v3.MAP,[dict(local_track_id=t,global_id=g)
+                for t,g in [(1,"G00001"),(2,"G00001"),(3,"G00002")]])
+            v3.write_csv(out/"global_inventory.csv",v3.INV,[
+                dict(global_id="G00001",final_class="mature_coconut",status="CONFIRMED",class_confidence=.95),
+                dict(global_id="G00002",final_class="uncertain",status="LOW_CLASS_CONFIDENCE",class_confidence=.51)])
+            folder=export_global_images(run)
+            self.assertEqual(len(list(folder.glob("G*.jpg"))),2)
+            self.assertEqual(len(list((folder/"members").rglob("*.jpg"))),3)
+            self.assertTrue((folder/"G00002_uncertain.jpg").is_file())
+            self.assertEqual(len(v3.read_csv(folder/"global_id_image_index.csv")),2)
+            self.assertTrue((folder/"ALL_GLOBAL_IDS.html").is_file())
+
     def test_invalid_arguments(self):
         with self.assertRaises(SystemExit):
             v3.arguments(["--video","a.mp4","--run-name","../bad"])

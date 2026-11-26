@@ -485,7 +485,7 @@ def report(out,meta,times,observed,overlay,index):
     links=" ".join(f'<a href="{f}">{f}</a>' for f in ["result_global_reid.mp4","yield_summary.csv",
           "yield_summary.json","global_inventory.csv","global_id_mapping.csv","v3_processing_summary.json",
           "frame_results.csv","frame_objects.csv","bunch_context_audit.csv","bunch_context_pairs.csv",
-          "global_inventory_before_context.csv","yield_summary_before_context.csv"]
+          "global_inventory_before_context.csv","yield_summary_before_context.csv","global_id_images/ALL_GLOBAL_IDS.html"]
           if (out/f).is_file())
     (out/"KET_QUA_CUOI_CUNG.html").write_text(
         f"<!doctype html><html><meta charset='utf-8'><title>Coconut V3</title>"
@@ -603,6 +603,8 @@ def main(argv=None):
         if args.bunch_context:
             from scripts.pipeline.bunch_context import apply_context
             stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops))
+        from scripts.pipeline.export_global_id_images import export_global_images
+        stage("global_id_images",lambda:export_global_images(run))
         stage("render_video",lambda:render(run,frames,meta,overlay,final))
         times["total"]=round(time.perf_counter()-started,3)
         report(final,meta,times,observed,overlay,index)
