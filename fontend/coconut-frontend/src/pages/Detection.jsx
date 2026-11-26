@@ -1,237 +1,31 @@
-import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  FileImage,
-  RotateCcw,
-  Settings2,
-  ShieldAlert,
-} from "lucide-react";
-
-import ImageUploader from "../components/ImageUploader.jsx";
+import {useEffect,useState} from "react";
+import {useSearchParams} from "react-router-dom";
+import {start,job,results} from "../services/api.js";
 import DetectionResult from "../components/DetectionResult.jsx";
-import { saveHistory } from "../services/storage.js";
-
-const MAX_SIZE = 100 * 1024 * 1024;
-
-export default function Detection() {
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [confidence, setConfidence] = useState(0.25);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-
-  // Preview file without uploading it to a server.
-  useEffect(() => {
-    if (!file) {
-      setPreview("");
-      return;
-    }
-
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
-  function handleFileChange(selected) {
-    setError("");
-    setSaved(false);
-
-    if (!selected) {
-      setFile(null);
-      return;
-    }
-
-    const allowedTypes = ["image/jpeg", "image/png", "video/mp4"];
-
-    if (!allowedTypes.includes(selected.type)) {
-      setFile(null);
-      setError("Invalid file format. Please upload JPG, PNG or MP4.");
-      return;
-    }
-
-    if (selected.size > MAX_SIZE) {
-      setFile(null);
-      setError("File size exceeds the 100 MB limit.");
-      return;
-    }
-
-    setFile(selected);
-  }
-
-  function handleSaveUpload() {
-    if (!file || saved) return;
-
-    const record = {
-      id: crypto.randomUUID(),
-      fileName: file.name,
-      type: file.type,
-      size: file.size,
-      uploadedAt: new Date().toISOString(),
-      confidence,
-      status: "Uploaded (not predicted)",
-    };
-
-    try {
-      saveHistory(record);
-      setSaved(true);
-      setError("");
-    } catch {
-      setError("Unable to save upload history in this browser.");
-    }
-  }
-
-  function resetAnalysis() {
-    setFile(null);
-    setPreview("");
-    setConfidence(0.25);
-    setError("");
-    setSaved(false);
-  }
-
-  return (
-    <div className="uav-page">
-      {/* PAGE HEADING */}
-      <div className="uav-page-heading">
-        <div>
-          <div className="eyebrow">COCONUTVISION / AI WORKSPACE</div>
-
-          <h1>UAV Image Analysis</h1>
-
-          <p className="muted">
-            Upload aerial imagery and prepare data for coconut palm detection
-            and yield estimation.
-          </p>
-        </div>
-
-        <div className="uav-page-badge">
-          <ShieldAlert size={16} />
-          AI Offline
-        </div>
-      </div>
-
-      {/* WORKSPACE */}
-      <div className="uav-workspace">
-        {/* LEFT: INPUT */}
-        <section className="uav-panel">
-          <div className="uav-panel-heading">
-            <div>
-              <h2>Input Data</h2>
-              <p>Upload UAV imagery for analysis</p>
-            </div>
-
-            <FileImage size={21} />
-          </div>
-
-          <ImageUploader file={file} onFileChange={handleFileChange} />
-
-          {error && <div className="uav-error">{error}</div>}
-
-          {/* SETTINGS */}
-          <div className="uav-settings">
-            <div className="uav-section-title">
-              <Settings2 size={18} />
-              <h3>Detection Settings</h3>
-            </div>
-
-            <div className="uav-slider-top">
-              <label htmlFor="confidence">Confidence Threshold</label>
-
-              <strong>{confidence.toFixed(2)}</strong>
-            </div>
-
-            <input
-              id="confidence"
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={confidence}
-              onChange={(e) => {
-                setConfidence(Number(e.target.value));
-                setSaved(false);
-              }}
-              className="uav-range"
-            />
-
-            <p className="uav-help-text">
-              This setting will be passed to the detection model after API
-              integration.
-            </p>
-          </div>
-
-          {/* FILE PREVIEW */}
-          <div className="uav-preview-section">
-            <h3>Original Preview</h3>
-
-            {file && preview ? (
-              <div className="uav-preview">
-                {file.type.startsWith("image/") ? (
-                  <img src={preview} alt="Original UAV imagery" />
-                ) : (
-                  <video src={preview} controls preload="metadata" />
-                )}
-              </div>
-            ) : (
-              <div className="uav-preview-empty">
-                <FileImage size={32} />
-                <span>No file selected</span>
-              </div>
-            )}
-          </div>
-
-          {/* ACTIONS */}
-          <div className="uav-actions">
-            <button
-              type="button"
-              className="uav-primary-button"
-              onClick={handleSaveUpload}
-              disabled={!file || saved}
-            >
-              {saved ? (
-                <>
-                  <CheckCircle2 size={18} />
-                  Upload Recorded
-                </>
-              ) : (
-                <>
-                  Save Upload to History
-                  <ArrowRight size={18} />
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="uav-secondary-button"
-              onClick={resetAnalysis}
-            >
-              <RotateCcw size={17} />
-              Reset
-            </button>
-          </div>
-
-          <p className="uav-storage-note">
-            Only file metadata is saved locally. The original file is not
-            uploaded or permanently stored.
-          </p>
-        </section>
-
-        {/* RIGHT: RESULT */}
-        <section className="uav-panel">
-          <div className="uav-panel-heading">
-            <div>
-              <h2>Detection Results</h2>
-              <p>AI prediction and visual output</p>
-            </div>
-
-            <span className="uav-result-badge">Awaiting Model</span>
-          </div>
-
-          <DetectionResult />
-        </section>
-      </div>
-    </div>
-  );
+import {CloudUpload,Film,Activity} from "lucide-react";
+const stages=["starting","frame_extraction","detection_tracking","bbox_smoothing","crop_selection","classification","local_voting","global_reid","bunch_context","global_id_images","render_video","browser_encoding","completed"];
+export default function Detection(){
+ const [params,setParams]=useSearchParams(),id=params.get("job");
+ const [file,setFile]=useState(null),[preview,setPreview]=useState(""),[confidence,setConfidence]=useState(.25),[context,setContext]=useState(true),[current,setCurrent]=useState(null),[data,setData]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ useEffect(()=>{if(!file){setPreview("");return;}const u=URL.createObjectURL(file);setPreview(u);return()=>URL.revokeObjectURL(u)},[file]);
+ useEffect(()=>{setData(null);setCurrent(null);setError("");if(!id)return;let dead=false,timer;
+ async function poll(){try{const j=await job(id);if(dead)return;setCurrent(j);setError("");if(j.status==="completed"){const d=await results(id);if(!dead)setData(d);}else if(j.status!=="failed")timer=setTimeout(poll,1200);}catch(e){if(!dead){setError(e.message);timer=setTimeout(poll,4000);}}}poll();return()=>{dead=true;clearTimeout(timer)}},[id]);
+ function select(f){if(!f)return;if(!f.name.toLowerCase().endsWith(".mp4")||f.size>500*1024*1024){setError("Select an MP4 file up to 500 MB.");return;}setError("");setFile(f);}
+ async function submit(){if(!file||busy)return;setBusy(true);setError("");try{const j=await start(file,confidence,context);setParams({job:j.id});}catch(e){setError(e.message)}finally{setBusy(false)}}
+ const active=current&&["running","queued"].includes(current.status);
+ const step=current?stages.indexOf(current.stage):-1;
+ return <div className="uav-page"><div className="uav-page-heading"><div><div className="eyebrow">COCONUTVISION / AI WORKSPACE</div><h1>UAV Video Analysis</h1><p className="muted">Detect, track and classify coconut fruit and flower structures from UAV video.</p></div><span className="uav-result-badge">V3 · 768 / 224</span></div>
+ <div className="uav-workspace"><section className="uav-panel"><div className="uav-panel-heading"><div><h2>Input video</h2><p>MP4 · max 500 MB by default</p></div><Film/></div>
+ <label className="uav-dropzone cv-upload" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();select(e.dataTransfer.files[0])}}><CloudUpload size={32}/><strong>{file?file.name:"Choose or drop an MP4 video"}</strong><input type="file" accept=".mp4,video/mp4" onChange={e=>select(e.target.files[0])}/></label>
+ {preview&&<video className="cv-video" src={preview} controls preload="metadata"/>}
+ <div className="uav-settings"><label>Detection confidence: {confidence.toFixed(2)}<input className="uav-range" type="range" min=".05" max=".95" step=".05" value={confidence} onChange={e=>setConfidence(+e.target.value)}/></label>
+ <label className="cv-check"><input type="checkbox" checked={context} onChange={e=>setContext(e.target.checked)}/> Bunch-context support (experimental)</label><p className="muted">Global Re-ID threshold: 0.90. Similarity is not identity probability.</p></div>
+ <button className="uav-primary-button" disabled={!file||busy||active} onClick={submit}>{busy?"Uploading…":"Start analysis"}</button>
+ {id&&<button className="uav-secondary-button" onClick={()=>{setParams({});setFile(null)}}>New analysis</button>}
+ {error&&<p role="alert" className="uav-error">{error}</p>}</section>
+ <section className="uav-panel"><div className="uav-panel-heading"><div><h2>Processing status</h2><p>Jobs run independently of the browser.</p></div><Activity/></div>
+ {current?<><strong>{current.filename}</strong><p className="cv-status">{current.status} · {current.stage.replaceAll("_"," ")}</p>{current.status==="failed"&&<p className="uav-error">{current.error}</p>}
+ <div className="cv-stages">{stages.slice(1,-1).filter(s=>current.bunch_context||s!=="bunch_context").map(s=><div key={s} className={current.status==="completed"||stages.indexOf(s)<step?"done":s===current.stage?"active":""}>{current.status==="completed"||stages.indexOf(s)<step?"✓":s===current.stage?"●":"○"} {s.replaceAll("_"," ")}</div>)}</div></>:<p className="muted">Upload a video to create a real analysis job.</p>}
+ <p className="muted">Stage indicators show execution order, not a measured percentage.</p></section></div>
+ {data&&current?.status==="completed"&&<DetectionResult id={id} data={data}/>}</div>
 }

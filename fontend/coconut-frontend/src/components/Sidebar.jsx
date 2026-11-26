@@ -71,10 +71,10 @@ export default function Sidebar() {
       <div className="sidebar-bottom">
         <div className="model-status">
           <CircleAlert size={16} />
-          <span>Model Not Connected</span>
+          <span>Local AI workspace</span>
         </div>
 
-        <small>Coconut Palm Detection System</small>
+        <small>Coconut fruit and flower analysis</small>
       </div>
     </aside>
   );

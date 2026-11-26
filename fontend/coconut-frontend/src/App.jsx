@@ -1,3 +1,4 @@
+import "./styles/integration.css";
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Sidebar from './components/Sidebar.jsx';
 import Header from './components/Header.jsx';
