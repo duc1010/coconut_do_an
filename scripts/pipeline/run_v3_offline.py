@@ -423,7 +423,7 @@ def render(run,frames,meta,overlay,out):
                 color=(0,180,255) if interp or not confirmed else colors[label_class]
                 cv2.rectangle(img,(a,b),(c,d),color,2)
                 identity=gid if gid else f"L{tid}"
-                label=f"{identity} {label_class if confirmed else 'uncertain'}"+(" [interp]" if interp else "")
+                label=f"{identity} {label_class if confirmed else 'uncertain'}"+(" [ctx]" if status=="CONFIRMED_CONTEXT" else "")+(" [interp]" if interp else "")
                 cv2.putText(img,label,(a,max(16,b-6)),cv2.FONT_HERSHEY_SIMPLEX,.5,color,2)
                 drawn+=1
                 if interp:
@@ -484,7 +484,8 @@ def report(out,meta,times,observed,overlay,index):
     cards="".join(f"<li>{label}: <b>{html.escape(row.get(key,'0'))}</b></li>" for label,key in items)
     links=" ".join(f'<a href="{f}">{f}</a>' for f in ["result_global_reid.mp4","yield_summary.csv",
           "yield_summary.json","global_inventory.csv","global_id_mapping.csv","v3_processing_summary.json",
-          "frame_results.csv","frame_objects.csv"]
+          "frame_results.csv","frame_objects.csv","bunch_context_audit.csv","bunch_context_pairs.csv",
+          "global_inventory_before_context.csv","yield_summary_before_context.csv"]
           if (out/f).is_file())
     (out/"KET_QUA_CUOI_CUNG.html").write_text(
         f"<!doctype html><html><meta charset='utf-8'><title>Coconut V3</title>"
@@ -506,7 +507,8 @@ def arguments(argv=None):
     p.add_argument("--det-weights",default=None)
     p.add_argument("--cls-weights",default="models/classification/resnet101best.pth")
     p.add_argument("--det-size",type=int,default=768)
-    p.add_argument("--cls-size",type=int,default=768)
+    p.add_argument("--cls-size",type=int,default=224)
+    p.add_argument("--bunch-context",action="store_true",help="Experimental conservative fruit-neighborhood voting after Global Re-ID")
     p.add_argument("--device",choices=["auto","cpu","cuda"],default="auto")
     p.add_argument("--max-frames",type=int,default=0)
     p.add_argument("--stride",type=int,default=1)
@@ -598,6 +600,9 @@ def main(argv=None):
                 "--class-threshold",args.class_threshold,"--max-embed-crops",min(8,args.max_crops_per_track)))
         else:
             empty_result(final,run,frames,observed,args)
+        if args.bunch_context:
+            from scripts.pipeline.bunch_context import apply_context
+            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops))
         stage("render_video",lambda:render(run,frames,meta,overlay,final))
         times["total"]=round(time.perf_counter()-started,3)
         report(final,meta,times,observed,overlay,index)

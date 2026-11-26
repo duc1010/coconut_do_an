@@ -151,7 +151,7 @@ class TestOffline(unittest.TestCase):
             settings=json.loads((out.parent/"pipeline_settings.json").read_text(encoding="utf-8"))
             self.assertEqual(settings["device"],"auto")
             self.assertEqual(settings["detector_config"]["imgsz"],768)
-            self.assertEqual(settings["cls_size"],768)
+            self.assertEqual(settings["cls_size"],224)
             self.assertEqual(detector.predict.call_args.kwargs["imgsz"],768)
             self.assertEqual(settings["resolved_device"],"cpu")
             self.assertEqual(json.loads((out.parent/"run_status.json").read_text())["status"],"COMPLETED")
@@ -177,6 +177,38 @@ class TestOffline(unittest.TestCase):
             self.assertEqual(len(v3.read_csv(out/"frame_objects.csv")),3)
             img=v3.imread(out/"annotated_frames"/"frame_00000001.jpg")
             self.assertGreater(int(img[10,20,1]),100)
+
+    def test_bunch_context_guards_and_no_identity_merge(self):
+        from scripts.pipeline.bunch_context import neighbor_pairs,refine
+        def inv(g,probs,status,label):
+            return dict(global_id=g,num_crops=4,status=status,final_class=label,
+                **dict(zip(("prob_coconut_flower","prob_mature_coconut","prob_young_coconut"),probs)))
+        target=inv("G1",(.03,.48,.49),"LOW_CLASS_CONFIDENCE","uncertain")
+        a=inv("G2",(.01,.96,.03),"CONFIRMED","mature_coconut")
+        b=inv("G3",(.01,.95,.04),"CONFIRMED","mature_coconut")
+        y=inv("G4",(.01,.04,.95),"CONFIRMED","young_coconut")
+        obs=[row(fr,tid,x) for fr in range(1,7) for tid,x in [(1,20),(2,0),(3,40)]]
+        # Two mutually close anchors at distance 2 would fail; use 16 px
+        # offsets with limited overlap (4/36 < .25), giving mutual distance 1.6.
+        obs=[row(fr,tid,x) for fr in range(1,7) for tid,x in [(1,20),(2,4),(3,36)]]
+        mapping={1:"G1",2:"G2",3:"G3",4:"G4"}
+        pairs=neighbor_pairs(obs,mapping)
+        new,audit=refine([target,a,b],pairs)
+        self.assertEqual(new[0]["final_class"],"mature_coconut")
+        self.assertEqual(new[0]["status"],"CONFIRMED_CONTEXT")
+        self.assertEqual(len(new),3)
+        self.assertEqual(target["final_class"],"uncertain")
+        # Nearby opposing mature/young anchors must block propagation.
+        mixed=neighbor_pairs(obs+[row(fr,4,52) for fr in range(1,7)],mapping)
+        new,audit=refine([target,a,b,y],mixed)
+        self.assertEqual(new[0]["final_class"],"uncertain")
+        self.assertEqual(audit[0]["reason"],"MIXED_MATURITY_NEIGHBORS")
+        flower=inv("G1",(.96,.02,.02),"CONFIRMED","coconut_flower")
+        new,_=refine([flower,a,b],pairs)
+        self.assertEqual(new[0]["final_class"],"coconut_flower")
+        # Too few co-visible frames cannot supply support.
+        new,_=refine([target,a,b],neighbor_pairs(obs[:3],mapping))
+        self.assertEqual(new[0]["final_class"],"uncertain")
 
     def test_invalid_arguments(self):
         with self.assertRaises(SystemExit):

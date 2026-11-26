@@ -1,0 +1,181 @@
+"""Optional conservative contextual maturity voting; NOT bunch detection or Re-ID.
+
+Only actual, co-visible, distinct Global IDs provide evidence. Nearby fruit
+are candidate neighbors, not verified members of the same physical bunch.
+Never merge identities, relabel flowers, overwrite confident predictions,
+or propagate changes recursively. All original inventory and counts are saved.
+"""
+from collections import defaultdict, Counter
+from itertools import combinations
+from statistics import median
+import csv
+import json
+import math
+import shutil
+from pathlib import Path
+
+CLASSES=("coconut_flower","mature_coconut","young_coconut")
+FRUITS=CLASSES[1:]
+PCOLS=tuple("prob_"+c for c in CLASSES)
+
+
+def read(path):
+    with path.open(newline="",encoding="utf-8-sig") as f:
+        rd=csv.DictReader(f)
+        return list(rd.fieldnames or []),list(rd)
+
+
+def write(path,fields,rows):
+    with path.open("x",newline="",encoding="utf-8") as f:
+        w=csv.DictWriter(f,fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def box(row):
+    a,b,c,d=(float(row[k]) for k in ("x1","y1","x2","y2"))
+    if not all(map(math.isfinite,(a,b,c,d))) or c<=a or d<=b:
+        return None
+    return a,b,c,d
+
+
+def geometry(a,b):
+    aa=(a[2]-a[0])*(a[3]-a[1])
+    ab=(b[2]-b[0])*(b[3]-b[1])
+    dist=math.hypot((a[0]+a[2]-b[0]-b[2])/2,(a[1]+a[3]-b[1]-b[3])/2)
+    scale=(math.sqrt(aa)+math.sqrt(ab))/2
+    inter=max(0,min(a[2],b[2])-max(a[0],b[0]))*max(0,min(a[3],b[3])-max(a[1],b[1]))
+    return dist/scale, math.sqrt(min(aa,ab)/max(aa,ab)), inter/(aa+ab-inter)
+
+
+def neighbor_pairs(observed,mapping,minimum_frames=5):
+    byframe=defaultdict(dict)
+    for r in observed:
+        if str(r["predicted"]).lower()!="false" or int(r["missed_frames"])!=0:
+            continue
+        gid=mapping.get(int(r["track_id"]))
+        rect=box(r)
+        if gid and rect:
+            fr=int(r["frame"])
+            if gid in byframe[fr]:
+                raise ValueError("Global ID appears twice in the same confirmed frame: "+gid)
+            byframe[fr][gid]=rect
+    samples=defaultdict(list)
+    for frame in byframe.values():
+        for a,b in combinations(sorted(frame),2):
+            samples[a,b].append(geometry(frame[a],frame[b]))
+    pairs={}
+    for key,vals in samples.items():
+        distances=[v[0] for v in vals]
+        med=median(distances)
+        mad=median(abs(v-med) for v in distances)
+        broad=sum(d<=2.5 and overlap<=.25 for d,ratio,overlap in vals)/len(vals)
+        near=sum(d<=1.8 and ratio>=.65 and overlap<=.25 for d,ratio,overlap in vals)/len(vals)
+        pairs[key]=dict(global_id_a=key[0],global_id_b=key[1],co_visible_frames=len(vals),
+            median_normalized_distance=round(med,6),distance_mad=round(mad,6),
+            similar_size_near_fraction=round(near,6),broad_near_fraction=round(broad,6),
+            candidate_neighbor=len(vals)>=minimum_frames and near>=.8 and mad<=.35,
+            broad_neighbor=len(vals)>=minimum_frames and broad>=.6)
+    return pairs
+
+
+def refine(inventory,pairs,class_threshold=.60,min_crops=3):
+    original={r["global_id"]:dict(r) for r in inventory}
+    result={g:dict(r) for g,r in original.items()}
+    def pair(a,b):
+        return pairs.get(tuple(sorted((a,b))),{})
+    def p(r,c):
+        return float(r["prob_"+c])
+    def anchor(r):
+        c=r["final_class"]
+        return (r["status"].startswith("CONFIRMED") and c in FRUITS
+                and int(r["num_crops"])>=min_crops and p(r,c)>=.85
+                and p(r,CLASSES[0])<=.10)
+    anchors={g:r for g,r in original.items() if anchor(r)}
+    audit=[]
+    for gid,r in original.items():
+        close={g:a for g,a in anchors.items() if g!=gid and pair(gid,g).get("candidate_neighbor")}
+        nearby={g:a for g,a in anchors.items() if g!=gid and pair(gid,g).get("broad_neighbor")}
+        nearby_classes={a["final_class"] for a in nearby.values()}
+        current=r["final_class"]
+        proposed=""
+        reason="UNCHANGED"
+        support=[]
+        if len(nearby_classes)>1:
+            reason="MIXED_MATURITY_NEIGHBORS"
+        elif current==CLASSES[0] or p(r,CLASSES[0])>.15:
+            reason="FLOWER_GUARD"
+        elif r["status"]!="LOW_CLASS_CONFIDENCE" or int(r["num_crops"])<min_crops:
+            reason="PRESERVE_ORIGINAL_OR_INSUFFICIENT_EVIDENCE"
+            if anchor(r) and nearby_classes and current not in nearby_classes:
+                reason="STRONG_CLASS_CONFLICT_REVIEW"
+        elif len(close)<2:
+            reason="INSUFFICIENT_NEIGHBORS"
+        else:
+            # Require two agreeing anchors which are also neighbors of each other.
+            clique=[(a,b) for a,b in combinations(sorted(close),2)
+                    if close[a]["final_class"]==close[b]["final_class"]
+                    and pair(a,b).get("candidate_neighbor")]
+            if not clique:
+                reason="NO_MUTUAL_NEIGHBOR_SUPPORT"
+            else:
+                proposed=close[clique[0][0]]["final_class"]
+                support=sorted(set(x for ab in clique if close[ab[0]]["final_class"]==proposed for x in ab))
+                if nearby_classes!={proposed}:
+                    reason="CONFLICTING_NEIGHBOR_EVIDENCE"
+                else:
+                    # Blend classifier probabilities with neighbor evidence; do not
+                    # invent calibrated probability or change the original CSV.
+                    probs={c:.55*p(r,c)+.45*sum(p(close[g],c) for g in support)/len(support) for c in CLASSES}
+                    if max(probs,key=probs.get)!=proposed or probs[proposed]<class_threshold:
+                        reason="CONTEXT_SCORE_BELOW_THRESHOLD"
+                    else:
+                        result[gid].update({ "prob_"+c:round(probs[c],6) for c in CLASSES})
+                        result[gid].update(final_class=proposed,status="CONFIRMED_CONTEXT",
+                                           class_confidence=round(probs[proposed],6))
+                        reason="CONTEXT_ASSISTED"
+        audit.append(dict(global_id=gid,before_class=current,before_status=r["status"],
+            after_class=result[gid]["final_class"],after_status=result[gid]["status"],
+            proposed_class=proposed,support_ids="|".join(support),
+            nearby_anchor_ids="|".join(sorted(nearby)),reason=reason))
+    return list(result.values()),audit
+
+
+def apply_context(out,observed,class_threshold=.60,min_crops=3):
+    out=Path(out)
+    fields,inventory=read(out/"global_inventory.csv")
+    _,mapping_rows=read(out/"global_id_mapping.csv")
+    mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
+    pairs=neighbor_pairs(observed,mapping)
+    refined,audit=refine(inventory,pairs,class_threshold,min_crops)
+    pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",
+        "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor"]
+    audit_fields=["global_id","before_class","before_status","after_class","after_status",
+                  "proposed_class","support_ids","nearby_anchor_ids","reason"]
+    write(out/"bunch_context_pairs.csv",pair_fields,pairs.values())
+    write(out/"bunch_context_audit.csv",audit_fields,audit)
+    for fname in ("global_inventory.csv","yield_summary.csv","yield_summary.json"):
+        p=out/fname
+        shutil.copy2(p,out/(p.stem+"_before_context"+p.suffix))
+    # Same Global IDs and mapping; only maturity labels of eligible uncertain
+    # fruit may change. Original probabilities remain in the backup.
+    tmp=out/"global_inventory_context.tmp"
+    write(tmp,fields,refined)
+    tmp.replace(out/"global_inventory.csv")
+    summary=json.loads((out/"yield_summary.json").read_text(encoding="utf-8"))
+    count=Counter(r["final_class"] for r in refined if r["status"].startswith("CONFIRMED") and r["final_class"] in CLASSES)
+    changed=sum(r["reason"]=="CONTEXT_ASSISTED" for r in audit)
+    summary.update(mature_coconut_unique=count[FRUITS[0]],young_coconut_unique=count[FRUITS[1]],
+        coconut_flower_structures_unique=count[CLASSES[0]],
+        uncertain_global_ids=len(refined)-sum(count.values()),
+        visible_fruit_inventory=count[FRUITS[0]]+count[FRUITS[1]],
+        harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
+        harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
+        bunch_context_enabled=True,bunch_context_assisted_ids=changed,
+        method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
+    tmp=out/"yield_summary_context.tmp"
+    write(tmp,list(summary),[summary])
+    tmp.replace(out/"yield_summary.csv")
+    (out/"yield_summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False),encoding="utf-8")
+    print(f"BUNCH CONTEXT: {changed} assisted IDs; Global ID count unchanged ({len(refined)})",flush=True)
+    return changed
