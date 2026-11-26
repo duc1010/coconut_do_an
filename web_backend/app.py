@@ -1,0 +1,200 @@
+import csv
+import json
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select, func
+from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
+from .db import DATA, ROOT, Job, Review, Session, init, run_dir
+import psutil
+
+MAX_BYTES=int(os.environ.get("MAX_UPLOAD_MB","500"))*1024*1024
+REQUESTS=Counter("coconut_http_requests_total","HTTP requests",["method","status"])
+LATENCY=Histogram("coconut_http_request_seconds","HTTP response seconds")
+JOBS=Gauge("coconut_jobs","Jobs by status",["status"])
+CPU=Gauge("coconut_host_cpu_percent","Host CPU usage percent")
+RAM=Gauge("coconut_host_ram_bytes","Host RAM used bytes")
+
+@asynccontextmanager
+async def lifespan(app):
+    init()
+    yield
+
+app=FastAPI(title="CoconutVision Local API",version="1.0",lifespan=lifespan)
+app.add_middleware(CORSMiddleware,allow_origins=os.environ.get("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(","),allow_methods=["GET","POST"],allow_headers=["*"])
+
+@app.middleware("http")
+async def measure(request,call_next):
+    t=time.perf_counter()
+    response=await call_next(request)
+    REQUESTS.labels(request.method,str(response.status_code)).inc()
+    LATENCY.observe(time.perf_counter()-t)
+    return response
+
+def job_dict(j):
+    return {k:getattr(j,k) for k in ("id","filename","status","stage","created_at","started_at","finished_at","bunch_context","confidence","error")}
+
+def get_job(jid,completed=False):
+    with Session() as s:
+        j=s.get(Job,jid)
+        if not j: raise HTTPException(404,"Job not found")
+        if completed and j.status!="completed": raise HTTPException(409,"Analysis not completed")
+        return job_dict(j)
+
+def read_json(p):
+    if not p.is_file(): raise HTTPException(404,"Result missing")
+    return json.loads(p.read_text(encoding="utf-8"))
+def read_csv(p):
+    if not p.is_file(): raise HTTPException(404,"Result missing")
+    with p.open(newline="",encoding="utf-8-sig") as f: return list(csv.DictReader(f))
+
+@app.get("/health")
+def health():
+    with Session() as s: s.execute(select(func.count()).select_from(Job)).scalar()
+    return {"status":"ok","database":"connected","mode":"local"}
+
+@app.get("/metrics")
+def metrics():
+    with Session() as s:
+        for status in ("queued","running","completed","failed"):
+            JOBS.labels(status).set(s.scalar(select(func.count()).select_from(Job).where(Job.status==status)))
+    CPU.set(psutil.cpu_percent())
+    RAM.set(psutil.virtual_memory().used)
+    return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
+
+@app.post("/api/jobs",status_code=202)
+async def create_job(file:UploadFile=File(...),confidence:float=Form(.25,ge=.01,le=.99),bunch_context:bool=Form(False)):
+    # V3 is a video pipeline. Do not fabricate image-only tracking results.
+    filename=Path((file.filename or "").replace("\\","/")).name
+    if Path(filename).suffix.lower()!=".mp4": raise HTTPException(415,"MP4 required")
+    jid="web_"+uuid.uuid4().hex
+    folder=DATA/"uploads"/jid
+    folder.mkdir(parents=True)
+    dest=folder/"input.mp4"
+    size=0
+    try:
+        with dest.open("wb") as f:
+            while chunk:=await file.read(1024*1024):
+                size+=len(chunk)
+                if size>MAX_BYTES: raise HTTPException(413,"Video exceeds upload limit")
+                f.write(chunk)
+        if size<12: raise HTTPException(422,"Empty or invalid MP4")
+        with dest.open("rb") as f:
+            if f.read(12)[4:8]!=b"ftyp": raise HTTPException(422,"Invalid MP4 container header")
+        with Session.begin() as s:
+            j=Job(id=jid,filename=filename[:255],confidence=confidence,bunch_context=bunch_context)
+            s.add(j);s.flush()
+            return job_dict(j)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        folder.rmdir()
+        raise
+    finally:
+        await file.close()
+
+@app.get("/api/jobs")
+def jobs(limit:int=Query(100,ge=1,le=500)):
+    with Session() as s:
+        return [job_dict(j) for j in s.scalars(select(Job).order_by(Job.created_at.desc()).limit(limit))]
+
+@app.get("/api/jobs/{jid}")
+def job(jid:str):
+    return get_job(jid)
+
+@app.get("/api/jobs/{jid}/results")
+def results(jid:str):
+    get_job(jid,True)
+    root=run_dir(jid)
+    final=root/"final_results"
+    gallery=read_csv(final/"global_id_images"/"global_id_image_index.csv")
+    frames=read_csv(final/"frame_results.csv")
+    for g in gallery:
+        if g["representative_image"]:
+            g["image_url"]=f"/api/jobs/{jid}/files/final_results/global_id_images/{g['representative_image']}"
+    return {"summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
+            "objects":gallery,"frames":frames,
+            "video_url":f"/api/jobs/{jid}/files/final_results/"+("browser_result.mp4" if (final/"browser_result.mp4").is_file() else "result_global_reid.mp4"),
+            "browser_encoded":(final/"browser_result.mp4").is_file(),
+            "csv_url":f"/api/jobs/{jid}/files/final_results/yield_summary.csv",
+            "gallery_url":f"/api/jobs/{jid}/files/final_results/global_id_images/ALL_GLOBAL_IDS.html"}
+
+@app.get("/api/jobs/{jid}/files/{relative:path}")
+def files(jid:str,relative:str):
+    get_job(jid,True)
+    root=run_dir(jid).resolve()
+    p=(root/relative).resolve()
+    if not p.is_relative_to(root) or not p.is_file() or p.suffix.lower() not in {".jpg",".png",".mp4",".csv",".json",".html"}:
+        raise HTTPException(404,"Artifact not found")
+    # HTML is generated internally; never serve arbitrary uploaded HTML.
+    return FileResponse(p)
+
+class Feedback(BaseModel):
+    vote:Literal["correct","incorrect"]|None=None
+    rating:int|None=Field(None,ge=1,le=5)
+    comment:str=Field("",max_length=1000)
+    @model_validator(mode="after")
+    def check(self):
+        if self.vote is None and self.rating is None: raise ValueError("Vote or rating required")
+        return self
+class Box(BaseModel):
+    x:float=Field(ge=0,le=1)
+    y:float=Field(ge=0,le=1)
+    width:float=Field(gt=0,le=1)
+    height:float=Field(gt=0,le=1)
+    label:Literal["coconut_flower","mature_coconut","young_coconut","coconut_object"]
+    global_id:str|None=Field(None,max_length=40)
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.x+self.width>1.000001 or self.y+self.height>1.000001: raise ValueError("Box outside frame")
+        return self
+class Annotation(BaseModel):
+    frame:int=Field(ge=1)
+    boxes:list[Box]=Field(max_length=1000)
+
+def save_review(jid,kind,payload):
+    if jid: get_job(jid,True)
+    with Session.begin() as s:
+        r=Review(job_id=jid,kind=kind,payload=json.dumps(payload))
+        s.add(r);s.flush()
+        return {"id":r.id,"created_at":r.created_at}
+
+@app.post("/api/jobs/{jid}/feedback")
+def feedback(jid:str,body:Feedback):
+    return save_review(jid,"prediction",body.model_dump())
+@app.post("/api/feedback")
+def application_feedback(body:Feedback):
+    return save_review(None,"application",body.model_dump())
+@app.get("/api/feedback")
+def reviews():
+    with Session() as s:
+        return [{"id":r.id,"job_id":r.job_id,"kind":r.kind,"created_at":r.created_at,**json.loads(r.payload)}
+                for r in s.scalars(select(Review).where(Review.kind!="annotation").order_by(Review.id.desc()).limit(500))]
+@app.get("/api/jobs/{jid}/annotations/{frame}")
+def annotations(jid:str,frame:int):
+    get_job(jid,True)
+    root=run_dir(jid)
+    meta=read_json(root/"video_metadata.json")
+    if frame<1 or frame>meta["decoded_frames"]: raise HTTPException(404,"Frame not found")
+    with Session() as s:
+        for r in s.scalars(select(Review).where(Review.job_id==jid,Review.kind=="annotation").order_by(Review.id.desc())):
+            data=json.loads(r.payload)
+            if data["frame"]==frame: return {**data,"source":"human"}
+    rows=read_csv(root/"final_results"/"frame_objects.csv")
+    w,h=meta["width"],meta["height"]
+    boxes=[dict(x=float(r["x1"])/w,y=float(r["y1"])/h,width=(float(r["x2"])-float(r["x1"]))/w,
+                height=(float(r["y2"])-float(r["y1"]))/h,label=r["final_class"] if r["final_class"] in ("coconut_flower","young_coconut","mature_coconut") else "coconut_object",
+                global_id=r["global_id"] or None) for r in rows if int(r["frame"])==frame and r["overlay_type"]=="OBSERVED"]
+    return {"frame":frame,"boxes":boxes,"source":"prediction"}
+@app.post("/api/jobs/{jid}/annotations")
+def save_annotation(jid:str,body:Annotation):
+    get_job(jid,True)
+    meta=read_json(run_dir(jid)/"video_metadata.json")
+    if body.frame>meta["decoded_frames"]: raise HTTPException(404,"Frame not found")
+    return save_review(jid,"annotation",body.model_dump())
