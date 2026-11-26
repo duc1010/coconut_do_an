@@ -174,7 +174,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         good = [i for i,r in enumerate(block) if r["accepted"]]
         predictions = detector.predict(source=[images[i] for i in good],
                     imgsz=int(cfg["imgsz"]), conf=float(cfg["conf"]), iou=float(cfg["iou"]),
-                    device=device, rect=False, verbose=False) if good else []
+                    device=device, half=getattr(args,'det_precision','fp32')=='fp16', rect=False, verbose=False) if good else []
         if len(predictions) != len(good):
             raise RuntimeError("Detection batch size mismatch")
         by_index = dict(zip(good,predictions))
@@ -506,6 +506,7 @@ def arguments(argv=None):
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
     p.add_argument("--det-weights",default=None)
     p.add_argument("--cls-weights",default="models/classification/resnet101best.pth")
+    p.add_argument("--det-precision",choices=["fp32","fp16"],default="fp32",help="YOLO inference only; FP16 requires CUDA")
     p.add_argument("--det-size",type=int,default=768)
     p.add_argument("--cls-size",type=int,default=224)
     p.add_argument("--bunch-context",action="store_true",help="Experimental conservative fruit-neighborhood voting after Global Re-ID")
@@ -563,6 +564,8 @@ def main(argv=None):
     use_gpu=args.device!="cpu" and torch.cuda.is_available()
     if args.device=="cuda" and not use_gpu:
         raise RuntimeError("CUDA requested but unavailable")
+    if args.det_precision=="fp16" and not use_gpu:
+        raise RuntimeError("FP16 detector experiment requires CUDA; no silent CPU fallback")
     device=0 if use_gpu else "cpu"
     run=ROOT/"outputs"/"pipeline_v3"/args.run_name
     run.mkdir(parents=True,exist_ok=False)

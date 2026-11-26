@@ -61,3 +61,6 @@ Worker encodes a separate H.264 MP4 after offline inference. FFmpeg logs saved i
 
 ## One-click native Windows launcher
 Stop the three manually started terminals first, and do not use the launcher while Docker is running. Ensure all jobs have finished. Double-click start_web.bat (requires installed web dependencies, Node.js and npm ci). It starts backend, worker and Vite using the existing .venv, checks HTTP and opens the browser. check_web.bat checks managed processes and HTTP/worker status. stop_web.bat stops only launcher-managed processes and refuses active jobs. Logs and process records are in outputs/web/launcher. The launcher has not been executed on Windows in CI; verify locally. It does not install new software, delete history, or kill unrelated processes.
+
+## Task 3 evidence and experimental FP16
+See docs/TASK3_EVIDENCE.md. FP16 is opt-in only for detector benchmark; Web remains FP32. Use actual GPU runs and GT, load_matrix.ps1 and participant survey templates. Manual registry workflow is configured but not executed; check package visibility and permission before publishing. Registry publication and local CD are separate workflows; actual server deployment must be validated.
