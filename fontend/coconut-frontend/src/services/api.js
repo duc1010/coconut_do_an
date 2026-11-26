@@ -6,12 +6,13 @@ async function request(path,options={}){
   return r.json();
 }
 const post=(path,body)=>request(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export const modelProfile=()=>request("/api/model-profile");
 export const health=()=>request("/health");
 export const jobs=()=>request("/api/jobs");
 export const job=id=>request("/api/jobs/"+id);
 export const results=id=>request("/api/jobs/"+id+"/results");
-export async function start(file,confidence,bunchContext){
-  const form=new FormData();form.append("file",file);form.append("confidence",confidence);form.append("bunch_context",bunchContext);
+export async function start(file,confidence,bunchContext,profileHash){
+  const form=new FormData();form.append("file",file);form.append("confidence",confidence);form.append("bunch_context",bunchContext);if(profileHash)form.append("profile_sha256",profileHash);
   return request("/api/jobs",{method:"POST",body:form});
 }
 export const feedback=(id,body)=>post("/api/jobs/"+id+"/feedback",body);

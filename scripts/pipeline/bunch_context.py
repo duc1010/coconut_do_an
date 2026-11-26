@@ -79,7 +79,9 @@ def neighbor_pairs(observed,mapping,minimum_frames=5):
     return pairs
 
 
-def refine(inventory,pairs,class_threshold=.60,min_crops=3):
+def refine(inventory,pairs,class_threshold=.60,min_crops=3,context_weight=.45):
+    if not math.isfinite(context_weight) or not 0<=context_weight<=.5:
+        raise ValueError("Context weight must be in [0,0.5]")
     original={r["global_id"]:dict(r) for r in inventory}
     result={g:dict(r) for g,r in original.items()}
     def pair(a,b):
@@ -126,7 +128,7 @@ def refine(inventory,pairs,class_threshold=.60,min_crops=3):
                 else:
                     # Blend classifier probabilities with neighbor evidence; do not
                     # invent calibrated probability or change the original CSV.
-                    probs={c:.55*p(r,c)+.45*sum(p(close[g],c) for g in support)/len(support) for c in CLASSES}
+                    probs={c:(1-context_weight)*p(r,c)+context_weight*sum(p(close[g],c) for g in support)/len(support) for c in CLASSES}
                     if max(probs,key=probs.get)!=proposed or probs[proposed]<class_threshold:
                         reason="CONTEXT_SCORE_BELOW_THRESHOLD"
                     else:
@@ -141,13 +143,13 @@ def refine(inventory,pairs,class_threshold=.60,min_crops=3):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3):
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
     pairs=neighbor_pairs(observed,mapping)
-    refined,audit=refine(inventory,pairs,class_threshold,min_crops)
+    refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight)
     pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",
         "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor"]
     audit_fields=["global_id","before_class","before_status","after_class","after_status",
@@ -171,7 +173,7 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3):
         visible_fruit_inventory=count[FRUITS[0]]+count[FRUITS[1]],
         harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
-        bunch_context_enabled=True,bunch_context_assisted_ids=changed,
+        bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
         method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
     tmp=out/"yield_summary_context.tmp"
     write(tmp,list(summary),[summary])

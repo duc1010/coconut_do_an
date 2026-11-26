@@ -14,6 +14,8 @@ from sqlalchemy import select, func
 from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
 from .db import DATA, ROOT, Job, Review, Session, init, run_dir
 import psutil
+import yaml
+from . import model_profile as profiles
 
 MAX_BYTES=int(os.environ.get("MAX_UPLOAD_MB","500"))*1024*1024
 REQUESTS=Counter("coconut_http_requests_total","HTTP requests",["method","status"])
@@ -42,7 +44,7 @@ async def measure(request,call_next):
     return response
 
 def job_dict(j):
-    return {k:getattr(j,k) for k in ("id","filename","status","stage","created_at","started_at","finished_at","bunch_context","confidence","error")}
+    return {**{k:getattr(j,k) for k in ("id","filename","status","stage","created_at","started_at","finished_at","bunch_context","confidence","error")}, "model":profiles.metadata(j.id)}
 
 def get_job(jid,completed=False):
     with Session() as s:
@@ -86,11 +88,25 @@ def metrics():
     except (OSError,ValueError,KeyError):pass
     return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
 
+@app.get("/api/model-profile")
+def model_profile():
+    try:
+        p=profiles.load_profile()
+        return {"profile":p,"profile_sha256":profiles.digest(p)}
+    except (OSError,ValueError,yaml.YAMLError) as exc:
+        raise HTTPException(503,"Invalid model profile; check configs/pipeline/web_model.yaml") from exc
+
 @app.post("/api/jobs",status_code=202)
-async def create_job(file:UploadFile=File(...),confidence:float=Form(.25,ge=.01,le=.99),bunch_context:bool=Form(False)):
+async def create_job(file:UploadFile=File(...),confidence:float|None=Form(None,ge=.01,le=.99),bunch_context:bool|None=Form(None),profile_sha256:str|None=Form(None)):
     # V3 is a video pipeline. Do not fabricate image-only tracking results.
     filename=Path((file.filename or "").replace("\\","/")).name
     if Path(filename).suffix.lower()!=".mp4": raise HTTPException(415,"MP4 required")
+    current=model_profile()
+    if profile_sha256 is not None and profile_sha256!=current["profile_sha256"]:
+        raise HTTPException(409,"Model configuration changed; reload the page before submitting")
+    frozen=profiles.snapshot(current["profile"],confidence,bunch_context)
+    confidence=frozen["profile"]["detection"]["confidence"]
+    bunch_context=frozen["profile"]["bunch_context"]["enabled"]
     jid="web_"+uuid.uuid4().hex
     folder=DATA/"uploads"/jid
     folder.mkdir(parents=True)
@@ -105,12 +121,15 @@ async def create_job(file:UploadFile=File(...),confidence:float=Form(.25,ge=.01,
         if size<12: raise HTTPException(422,"Empty or invalid MP4")
         with dest.open("rb") as f:
             if f.read(12)[4:8]!=b"ftyp": raise HTTPException(422,"Invalid MP4 container header")
+        profiles.write_json_atomic(folder/"model_profile.json",frozen)
         with Session.begin() as s:
             j=Job(id=jid,filename=filename[:255],confidence=confidence,bunch_context=bunch_context)
             s.add(j);s.flush()
             return job_dict(j)
     except Exception:
         dest.unlink(missing_ok=True)
+        (folder/"model_profile.json").unlink(missing_ok=True)
+        (folder/"model_profile.json.tmp").unlink(missing_ok=True)
         folder.rmdir()
         raise
     finally:
@@ -136,7 +155,7 @@ def results(jid:str):
         if g["representative_image"]:
             g["image_url"]=f"/api/jobs/{jid}/files/final_results/global_id_images/{g['representative_image']}"
     resources=DATA/"uploads"/jid/"resource_summary.json"
-    return {"resources":read_json(resources) if resources.is_file() else {}, "summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
+    return {"model":profiles.metadata(jid),"resources":read_json(resources) if resources.is_file() else {}, "summary":read_json(final/"yield_summary.json"),"processing":read_json(final/"v3_processing_summary.json"),
             "objects":gallery,"frames":frames,
             "video_url":f"/api/jobs/{jid}/files/final_results/"+("browser_result.mp4" if (final/"browser_result.mp4").is_file() else "result_global_reid.mp4"),
             "browser_encoded":(final/"browser_result.mp4").is_file(),

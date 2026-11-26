@@ -30,6 +30,30 @@ class WebTests(unittest.TestCase):
         self.assertIsNone(claim())
         self.assertEqual(self.client.get("/api/jobs/"+jid).json()["status"],"running")
         self.assertEqual(self.client.get("/api/jobs/"+jid+"/results").status_code,409)
+    def test_model_profile_snapshot_and_legacy(self):
+        from web_backend import model_profile as p
+        profile=self.client.get("/api/model-profile").json()
+        self.assertEqual(profile["profile"]["detection"]["image_size"],768)
+        self.assertEqual(profile["profile"]["classification"]["image_size"],224)
+        response=self.upload()
+        self.assertEqual(response.status_code,202,response.text)
+        j=response.json()
+        self.assertEqual(j["model"]["confidence"],.3)
+        self.assertTrue(j["model"]["bunch_context"])
+        frozen=p.read_snapshot(j["id"])
+        self.assertEqual(frozen["profile_sha256"],p.digest(frozen["profile"]))
+        args=p.worker_arguments(frozen["profile"],p.job_folder(j["id"]),j["id"],"cpu")
+        self.assertEqual(args[args.index("--det-size")+1],"768")
+        self.assertEqual(args[args.index("--cls-size")+1],"224")
+        self.assertEqual(args[args.index("--context-weight")+1],"0.45")
+        changed=p.load_profile()
+        changed["detection"]["image_size"]=640
+        with patch("web_backend.model_profile.load_profile",return_value=changed):
+            self.assertEqual(self.client.get("/api/jobs/"+j["id"]).json()["model"]["det_size"],768)
+            r=self.client.post("/api/jobs",files={"file":("a.mp4",b"\0"*20,"video/mp4")},data={"profile_sha256":profile["profile_sha256"]})
+            self.assertEqual(r.status_code,409)
+        with Session.begin() as s:s.add(Job(id="legacy-test",filename="old.mp4",status="completed"))
+        self.assertEqual(self.client.get("/api/jobs/legacy-test").json()["model"]["origin"],"legacy_unknown")
     def test_invalid_upload(self):
         self.assertEqual(self.client.post("/api/jobs",files={"file":("a.jpg",b"abc","image/jpeg")}).status_code,415)
         self.assertEqual(self.client.post("/api/jobs",files={"file":("a.mp4",b"not an mp4 header","video/mp4")}).status_code,422)

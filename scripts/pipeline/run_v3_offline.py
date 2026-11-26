@@ -509,6 +509,7 @@ def arguments(argv=None):
     p.add_argument("--det-size",type=int,default=768)
     p.add_argument("--cls-size",type=int,default=224)
     p.add_argument("--bunch-context",action="store_true",help="Experimental conservative fruit-neighborhood voting after Global Re-ID")
+    p.add_argument("--context-weight",type=float,default=.45)
     p.add_argument("--device",choices=["auto","cpu","cuda"],default="auto")
     p.add_argument("--max-frames",type=int,default=0)
     p.add_argument("--stride",type=int,default=1)
@@ -537,6 +538,8 @@ def arguments(argv=None):
         p.error("Invalid max-frames, interpolation gap or JPEG quality")
     if not all(math.isfinite(x) and 0<=x<=1 for x in (a.max_clipped,a.min_similarity,a.class_threshold,a.smooth_strength,a.smooth_iou)):
         p.error("Ratios must be finite in [0,1]")
+    if not math.isfinite(a.context_weight) or not 0<=a.context_weight<=.5:
+        p.error("Context weight must be in [0,0.5]")
     if not (math.isfinite(a.min_blur) and a.min_blur>=0 and 0<=a.min_mean<=a.max_mean<=255):
         p.error("Invalid quality thresholds")
     return a
@@ -602,7 +605,7 @@ def main(argv=None):
             empty_result(final,run,frames,observed,args)
         if args.bunch_context:
             from scripts.pipeline.bunch_context import apply_context
-            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops))
+            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight))
         from scripts.pipeline.export_global_id_images import export_global_images
         stage("global_id_images",lambda:export_global_images(run))
         stage("render_video",lambda:render(run,frames,meta,overlay,final))
