@@ -81,6 +81,38 @@ class TestOffline(unittest.TestCase):
             self.assertEqual(v3.read_csv(out/"yield_summary.csv")[0]["status"],"NO_CLASSIFIED_OBSERVATIONS")
             self.assertEqual(v3.read_csv(out/"global_inventory.csv"),[])
 
+    def test_v2_reid_interface_and_temporal_guard(self):
+        from scripts.pipeline.auto_reid_yield import run_auto
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            (run/"tracking").mkdir()
+            rng=np.random.default_rng(100)
+            img=rng.integers(0,256,(64,64,3),dtype=np.uint8)
+            frames=[]
+            for fr in range(1,8):
+                name=f"{fr}.jpg"
+                v3.imwrite(run/name,img)
+                frames.append(dict(frame=fr,time_seconds=(fr-1)/10,image_path=name,accepted=True))
+            obs=[row(fr,1) for fr in (1,2,3)]+[row(fr,2) for fr in (5,6,7)]+[row(fr,3) for fr in (1,2,3)]
+            v3.write_csv(run/"tracking"/"tracks.csv",v3.TRACK,obs)
+            index=v3.select_crops(run,frames,obs,args(max_crops_per_track=3))
+            self.assertEqual(len(index),9)
+            preds=[dict(r,predicted_class="mature_coconut",confidence=.98,
+                         prob_coconut_flower=.01,prob_mature_coconut=.98,prob_young_coconut=.01)
+                   for r in index]
+            v3.write_csv(run/"classification_predictions.csv",v3.PRED,preds)
+            v3.module("scripts.pipeline.vote_track_classes","--input",run/"classification_predictions.csv",
+                      "--output",run/"track_classification.csv")
+            out=run/"final_results"
+            run_auto(SimpleNamespace(run=str(run),output=str(out),min_similarity=.90,min_crops=3,
+                                     class_threshold=.60,max_embed_crops=3,allow_legacy_crops=False))
+            mapping={int(r["local_track_id"]):r["global_id"] for r in v3.read_csv(out/"global_id_mapping.csv")}
+            self.assertEqual(len(set(mapping.values())),2)
+            self.assertNotEqual(mapping[1],mapping[3])
+            summary=v3.read_csv(out/"yield_summary.csv")[0]
+            self.assertEqual(int(summary["auto_merges_executed"]),1)
+            self.assertEqual(int(summary["mature_coconut_unique"]),2)
+
     def test_invalid_arguments(self):
         with self.assertRaises(SystemExit):
             v3.arguments(["--video","a.mp4","--run-name","../bad"])

@@ -529,7 +529,8 @@ def main(argv=None):
         final=run/"final_results"
         if index:
             stage("local_voting",lambda:module("scripts.pipeline.vote_track_classes","--input",
-                run/"classification_predictions.csv","--output",run/"track_classification.csv"))
+                run/"classification_predictions.csv","--output",run/"track_classification.csv",
+                "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--min-crops",args.min_crops,
                 "--class-threshold",args.class_threshold,"--max-embed-crops",min(8,args.max_crops_per_track)))
