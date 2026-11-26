@@ -502,10 +502,6 @@ def main(argv=None):
     run.mkdir(parents=True,exist_ok=False)
     times={}
     started=time.perf_counter()
-    write_json(run/"pipeline_settings.json",dict(**vars(args),resolved_video=str(video),
-                detector_config=cfg["detector"],tracker_config=cfg["deepsort"],
-                detector_weights=str(weights),classifier_weights=str(path(args.cls_weights)),
-                device=str(device),pipeline_version="V3_offline"))
     def stage(name,fn):
         print(f"=== {name} ===",flush=True)
         t=time.perf_counter()
@@ -514,6 +510,10 @@ def main(argv=None):
         write_json(run/"stage_times.json",times)
         return result
     try:
+        write_json(run/"pipeline_settings.json",dict(**vars(args),resolved_video=str(video),
+                    detector_config=cfg["detector"],tracker_config=cfg["deepsort"],
+                    detector_weights=str(weights),classifier_weights=str(path(args.cls_weights)),
+                    resolved_device="cuda:0" if use_gpu else "cpu",pipeline_version="V3_offline"))
         frames,meta=stage("frame_extraction",lambda:extract_frames(video,run,args))
         def detection_tracking():
             detector=YOLO(str(weights))

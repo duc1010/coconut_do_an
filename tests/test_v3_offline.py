@@ -113,6 +113,43 @@ class TestOffline(unittest.TestCase):
             self.assertEqual(int(summary["auto_merges_executed"]),1)
             self.assertEqual(int(summary["mature_coconut_unique"]),2)
 
+    def test_main_initialization_and_empty_video_pipeline(self):
+        # Exercise the actual entry point, not just isolated helpers.
+        # The synthetic MP4 and empty detector require no GPU or trained weights.
+        import sys
+        import json
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            video=root/"test.mp4"
+            writer=cv2.VideoWriter(str(video),cv2.VideoWriter_fourcc(*"mp4v"),10,(64,64))
+            self.assertTrue(writer.isOpened())
+            for _ in range(4):
+                writer.write(np.full((64,64,3),128,np.uint8))
+            writer.release()
+            for name in ("det.pt","cls.pth","config.yaml"):
+                (root/name).touch()
+            cfg=dict(detector=dict(weights="det.pt",imgsz=768,conf=.25,iou=.5,class_id=0),
+                     deepsort={})
+            detector=Mock(names={0:"coconut_object"})
+            detector.predict.side_effect=lambda **kw: [SimpleNamespace(boxes=[]) for _ in kw["source"]]
+            tracker=Mock()
+            tracker.update.return_value=[]
+            fake_modules={
+                "torch":SimpleNamespace(cuda=SimpleNamespace(is_available=lambda:False)),
+                "yaml":SimpleNamespace(safe_load=lambda _:cfg),
+                "ultralytics":SimpleNamespace(YOLO=lambda _:detector),
+                "src.coconut_tracking.deepsort_tracker":SimpleNamespace(CoconutTracker=lambda **kw:tracker),
+            }
+            with patch.object(v3,"ROOT",root),patch.dict(sys.modules,fake_modules):
+                out=v3.main(["--video",str(video),"--run-name","startup","--config","config.yaml",
+                    "--cls-weights","cls.pth","--device","auto","--no-quality-filter"])
+            settings=json.loads((out.parent/"pipeline_settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(settings["device"],"auto")
+            self.assertEqual(settings["resolved_device"],"cpu")
+            self.assertEqual(json.loads((out.parent/"run_status.json").read_text())["status"],"COMPLETED")
+            self.assertTrue((out/"result_global_reid.mp4").is_file())
+
     def test_invalid_arguments(self):
         with self.assertRaises(SystemExit):
             v3.arguments(["--video","a.mp4","--run-name","../bad"])
