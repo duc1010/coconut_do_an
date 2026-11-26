@@ -1,5 +1,4 @@
-"""Export evidence crops for every inventory Global ID, without model inference."""
-import argparse
+"""Export evidence crops for every inventory Global ID during V3 processing."""
 import csv
 import html
 import math
@@ -123,8 +122,3 @@ def export_global_images(run):
 def esc_missing(missing):
     return html.escape("; ".join(missing)) if missing else "None"
 
-
-if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--run",required=True,help="Existing V3 run directory")
-    export_global_images(p.parse_args().run)
