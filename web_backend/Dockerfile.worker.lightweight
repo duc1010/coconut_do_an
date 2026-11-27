@@ -1,0 +1,19 @@
+# Opt-in deployment runtime; keep the original worker Dockerfile as fallback.
+FROM python:3.11-slim-bookworm
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 NVIDIA_DRIVER_CAPABILITIES=compute,utility
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt /tmp/ai-requirements.txt
+COPY web_backend/requirements.txt /tmp/web-requirements.txt
+# Preserve the original PyTorch / torchvision versions and CUDA 12.4.
+# Use CUDA wheels rather than shipping a second Conda environment.
+RUN python -m pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.5.1+cu124 torchvision==0.20.1+cu124 && \
+    printf 'torch==2.5.1+cu124\ntorchvision==0.20.1+cu124\n' > /tmp/cuda-constraints.txt && \
+    python -m pip install -c /tmp/cuda-constraints.txt -r /tmp/ai-requirements.txt -r /tmp/web-requirements.txt && \
+    python -m pip check && \
+    python -c "import torch, torchvision, cv2, ultralytics, deep_sort_realtime; assert torch.version.cuda == '12.4', torch.version.cuda"
+COPY scripts /app/scripts
+COPY src /app/src
+COPY configs /app/configs
+COPY web_backend /app/web_backend
+CMD ["python","-m","web_backend.worker"]
