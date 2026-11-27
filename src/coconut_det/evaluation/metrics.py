@@ -4,7 +4,7 @@ from torchvision.ops import box_iou
 
 def make_metric():
     from torchmetrics.detection.mean_ap import MeanAveragePrecision
-    return MeanAveragePrecision(box_format='xyxy', iou_type='bbox', max_detection_thresholds=[1, 10, 300])
+    return MeanAveragePrecision(box_format='xyxy', iou_type='bbox', max_detection_thresholds=[1, 10, 100])
 
 def evaluate_det(pairs, c):
     metric = make_metric()
@@ -33,4 +33,4 @@ def evaluate_det(pairs, c):
     r = metric.compute()
     p = tp / max(1, tp + fp)
     recall = tp / max(1, tp + fn)
-    return {'map50_95_maxdet300': float(r['map']), 'map50_maxdet300': float(r['map_50']), 'precision': p, 'recall': recall, 'f1': 2 * p * recall / max(1e-12, p + recall), 'tp': tp, 'fp': fp, 'fn': fn}
+    return {'map50_95_maxdet100': float(r['map']), 'map50_maxdet100': float(r['map_50']), 'precision': p, 'recall': recall, 'f1': 2 * p * recall / max(1e-12, p + recall), 'tp': tp, 'fp': fp, 'fn': fn}

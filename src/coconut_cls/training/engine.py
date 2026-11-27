@@ -1,3 +1,4 @@
+import os
 """Classifier training loop; validation macro-F1 selects the best checkpoint."""
 import time
 import torch
@@ -14,6 +15,17 @@ from src.coconut_cls.evaluation.metrics import report_cls
 def classifier_run(model_name, c, out, device, resume=False):
     size = c['size']
     model = classifier(model_name,pretrained=not resume).to(device)
+
+    fast = (
+        os.environ.get('COCONUT_FAST_RESNET') == '1'
+        and device.type == 'cuda'
+        and model_name in ('resnet50', 'resnet101')
+    )
+
+    if fast:
+        torch.backends.cudnn.benchmark = True
+        model = model.to(memory_format=torch.channels_last)
+        print('RESNET FAST MODE ENABLED', flush=True)
     describe_model(model, out, {'input_size': size, 'classes': CLASSES})
     loaders = build_loaders(model_name, c, device)
     opt = (torch.optim.RMSprop if model_name == 'mobilenet_v2' else torch.optim.Adam)([p for p in model.parameters() if p.requires_grad], lr=c['lr'][model_name])
@@ -25,7 +37,12 @@ def classifier_run(model_name, c, out, device, resume=False):
     )
     state=EpochState(model,opt,scaler,c,out,model_name,resume,device)
     def loss_fn(m,batch,d):
-        x,t=batch; x,t=x.to(d),t.to(d)
+        x,t=batch
+        if fast:
+            x = x.to(d, non_blocking=True, memory_format=torch.channels_last)
+            t = t.to(d, non_blocking=True)
+        else:
+            x,t=x.to(d),t.to(d)
         return criterion(m(x),t),len(t)
     for ep in range(state.start,c['epochs']+1):
         start=time.perf_counter()

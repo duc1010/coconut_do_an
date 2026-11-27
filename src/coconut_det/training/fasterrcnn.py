@@ -28,7 +28,11 @@ def frcnn_run(model_name, c, out, device, cache, resume=False):
         loss=train_epoch(m,loaders['train'],opt,scaler,device,c['amp'],c['accumulate'],loss_fn)
         v=evaluate_det(frcnn_pairs(m,loaders['val'],device),c)
         row={'epoch':ep,'train_loss':loss,**v}
-        state.finish(ep,row,v['map50_95_maxdet300'],time.perf_counter()-start)
+        selection_metric = v['map50_95_maxdet100']
+        if selection_metric < 0:
+            selection_metric = v['map50_maxdet100']
+        row['checkpoint_selection_metric'] = selection_metric
+        state.finish(ep,row,selection_metric,time.perf_counter()-start)
         print(row,flush=True)
     m.load_state_dict(torch.load(out / 'best.pth', map_location=device, weights_only=True)['model_state'])
     write_json(out / 'val_metrics.json', evaluate_det(frcnn_pairs(m, loaders['val'], device), c))

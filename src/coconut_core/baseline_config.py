@@ -20,8 +20,8 @@ def load_config(path):
         raise ValueError('Smoke experiments cannot evaluate test')
     if set(c['batch']) != set(MODELS) or any(int(v)<1 for v in c['batch'].values()):
         raise ValueError('Specify positive batch sizes for all models')
-    if c['max_detections'] != 300:
-        raise ValueError('Shared evaluator expects maxDet=300')
+    if c['max_detections'] != 100:
+        raise ValueError('Shared evaluator expects maxDet=100')
     c.setdefault('accumulate', 1)
     if not isinstance(c['accumulate'],int) or c['accumulate']<1:
         raise ValueError('accumulate must be a positive integer')

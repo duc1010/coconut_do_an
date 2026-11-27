@@ -50,7 +50,7 @@ def yolo_run(model_name, c, out, device, cache, resume=False):
         from ultralytics import YOLO
         m = YOLO(str(last) if resume else 'yolov8s.pt')
         if resume:m.train(resume=True)
-        else:m.train(data=str(data), imgsz=c['size'], epochs=c['epochs'], batch=c['batch'][model_name], device=dev, workers=c['workers'], seed=c['seed'], patience=c['epochs'] + 1, project=str(out), name='fit', exist_ok=True, save_period=5, rect=False, multi_scale=False, amp=c['amp'], **c['yolov8_options'])
+        else:m.train(data=str(data), imgsz=c['size'], epochs=c['epochs'], batch=c['batch'][model_name], device=dev, workers=c['workers'], seed=c['seed'], patience=c['epochs'] + 1, project=str(out), name='fit', exist_ok=True, save_period=5, rect=False, multi_scale=False, amp=c['amp'], max_det=c['max_detections'], **c['yolov8_options'])
         train_seconds=time.perf_counter()-start
         m = YOLO(str(out / 'fit/weights/best.pt'))
         describe_model(m.model, out, {'input_size': c['size']})

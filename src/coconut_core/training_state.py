@@ -38,7 +38,8 @@ class EpochState:
         self.start=1;self.best=-1.;self.rows=[];self.elapsed=0.
         if resume:
             state=torch.load(out/'last.pth',map_location='cpu',weights_only=True)
-            if state['config']!=c or state['model_name']!=name:
+            from .resume_batch_policy import resume_config_matches
+            if not resume_config_matches(state['config'], c, name) or state['model_name']!=name:
                 raise ValueError('Checkpoint/config mismatch')
             model.load_state_dict(state['model_state']);opt.load_state_dict(state['optimizer']);scaler.load_state_dict(state['scaler'])
             self.start=state['epoch']+1;self.best=state['best_metric'];self.rows=state['history'];self.elapsed=state['elapsed_seconds']

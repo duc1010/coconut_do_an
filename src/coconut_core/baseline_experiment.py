@@ -41,7 +41,8 @@ def run(a,c):
         if (out/'completed.json').exists():
             raise RuntimeError('Run already completed; do not resume')
         saved=json.loads((out/'resume_config.json').read_text(encoding='utf-8'))
-        if saved != c:
+        from .resume_batch_policy import resume_config_matches
+        if not resume_config_matches(saved, c, a.model):
             raise ValueError('Resume requires the identical experiment config')
         if json.loads((out/'dataset_preflight.json').read_text(encoding='utf-8')) != report:
             raise ValueError('Dataset preflight changed; resume refused')

@@ -38,4 +38,4 @@ def detector(size=768, pretrained=True, attention=True):
         backbone.add_module('paper_channel_attention', ChannelAttention())
     backbone.out_channels = 512
     from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
-    return FasterRCNN(backbone, num_classes=None, min_size=size, max_size=size, rpn_anchor_generator=AnchorGenerator(((16, 32, 64, 128, 256),), ((0.5, 1.0, 2.0),)), box_roi_pool=FixedROIPool(), box_head=RegionHead(), box_predictor=FastRCNNPredictor(512, 2), box_score_thresh=0.001, box_nms_thresh=0.7, box_detections_per_img=300)
+    return FasterRCNN(backbone, num_classes=None, min_size=size, max_size=size, rpn_anchor_generator=AnchorGenerator(((16, 32, 64, 128, 256),), ((0.5, 1.0, 2.0),)), box_roi_pool=FixedROIPool(), box_head=RegionHead(), box_predictor=FastRCNNPredictor(512, 2), box_score_thresh=0.001, box_nms_thresh=0.7, box_detections_per_img=100)
