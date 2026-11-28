@@ -193,7 +193,13 @@ def run_auto(args):
               'Tat ca ung vien similarity cao (sap theo diem)')
     make_html(blocked, out / 'uncertain_pairs' / 'TOP_NOT_MERGED.html',
               'Cac cap giong nhau nhung khong duoc gop')
+    color_audit={}
+    if getattr(args,"strict_v4_filter",False):
+        from scripts.pipeline.foreground_filter import young_color_conflict
+        from .global_reid_yield import read_csv
+        color_audit={int(r["track_id"]):r for r in read_csv(run/"tracking"/"foreground_track_filter.csv",["track_id","decision"])}
     mapping, inventory, group_rows = [], [], []
+    color_conflicts=0
     counts = {key: 0 for key in CLASSES}
     uncertain = 0
     duplicate_groups = 0
@@ -208,6 +214,9 @@ def run_auto(args):
             # Low-appearance coverage is flagged separately, but classification
             # can still vote if enough crops exist.
             status = status if status != 'CONFIRMED' else 'CONFIRMED_NO_REID_FEATURE'
+        if color_audit and (label=="young_coconut" or not status.startswith("CONFIRMED")) and young_color_conflict(members,color_audit):
+            label,status="uncertain","COLOR_CONFLICT"
+            color_conflicts+=1
         if status.startswith('CONFIRMED') and label in counts:
             counts[label] += 1
         else:
@@ -268,6 +277,7 @@ def run_auto(args):
         'young_coconut_unique': counts['young_coconut'],
         'coconut_flower_structures_unique': counts['coconut_flower'],
         'uncertain_global_ids': uncertain,
+        'color_conflict_global_ids': color_conflicts,
         'visible_fruit_inventory': counts['mature_coconut'] + counts['young_coconut'],
         'harvest_1_to_2_months_nominal_fruits': counts['mature_coconut'],
         'harvest_3_to_4_months_nominal_fruits': counts['young_coconut'],
@@ -318,6 +328,7 @@ def main():
     p.add_argument('--max-embed-crops', type=int, default=8)
     p.add_argument('--allow-legacy-crops', action='store_true')
     p.add_argument('--stable-v4', action='store_true')
+    p.add_argument('--strict-v4-filter', action='store_true')
     a = p.parse_args()
     if not (0.0 <= a.min_similarity <= 1.0) or not math.isfinite(a.min_similarity):
         p.error('--min-similarity must be in [0,1]')

@@ -2,7 +2,7 @@
 # Model architecture must remain compatible with the V3 implementation.
 pipeline:
   version: V4
-  revision: v4-web-002
+  revision: v4-web-003
 detection:
   model: yolov8s
   weights: models/detection/yolov8s_best.pt
@@ -40,4 +40,4 @@ crops:
 smoothing:
   strength: 0.55
   iou: 0.30
-  interpolate_gap: 8
+  interpolate_gap: 10

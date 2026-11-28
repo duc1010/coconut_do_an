@@ -166,6 +166,16 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     det_images.mkdir()
     observed = []
     v4=getattr(args,"stable_v4",False)
+    strict=getattr(args,"strict_v4_filter",False)
+    if strict:
+        from scripts.pipeline.foreground_filter import box_evidence,reject_detection,summarize_tracks,can_recover,COLOR_FIELDS
+        evidence_by_track={}
+        candidate_audit=[]
+        accepted_rows=[]
+        anchors={}
+        high_hits=defaultdict(int)
+        tentative=defaultdict(list)
+        confirmed_ids=set()
     if v4:
         from scripts.pipeline.stable_tracking import CameraMotion,deduplicate,filter_tracks,iou as box_iou
         from web_backend.target_scope import region_at,inside_scope
@@ -180,7 +190,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         images = [imread(run/r["image_path"]) for r in block]
         good = [i for i,r in enumerate(block) if r["accepted"]]
         predictions = detector.predict(source=[images[i] for i in good],
-                    imgsz=int(cfg["imgsz"]), conf=float(cfg["conf"]), iou=float(cfg["iou"]),
+                    imgsz=int(cfg["imgsz"]), conf=min(float(cfg["conf"]),.20) if strict else float(cfg["conf"]), iou=float(cfg["iou"]),
                     device=device, half=getattr(args,'det_precision','fp32')=='fp16', rect=False, verbose=False) if good else []
         if len(predictions) != len(good):
             raise RuntimeError("Detection batch size mismatch")
@@ -212,14 +222,35 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                                 cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),2)
             if v4:
                 eligible=[]
+                evidence_frame={}
+                reasons={}
                 for rect,conf in candidates:
                     a,b,c,d=rect
                     reason="OUTSIDE_TARGET" if not inside_scope(rect,region,w,h) else "TINY_BOX" if min(c-a,d-b)<8 else ""
+                    if strict:
+                        e=box_evidence(img,rect)
+                        evidence_frame[rect]=e
+                        if not reason:reason=reject_detection(e)
+                        if not reason and conf<float(cfg["conf"]) and not can_recover(rect,int(r["frame"]),anchors,motion.records):
+                            reason="LOW_CONF_NO_TRACK_SUPPORT"
+                        if reason:reasons[(rect,conf)]=reason
                     if reason:rejection.append(dict(frame=r["frame"],confidence=conf,reason=reason,**dict(zip(BOX,rect))))
                     else:eligible.append((rect,conf))
                 accepted=deduplicate(eligible)
                 for rect,conf in eligible:
-                    if (rect,conf) not in accepted:rejection.append(dict(frame=r["frame"],confidence=conf,reason="DUPLICATE_BOX",**dict(zip(BOX,rect))))
+                    if (rect,conf) not in accepted:
+                        rejection.append(dict(frame=r["frame"],confidence=conf,reason="DUPLICATE_BOX",**dict(zip(BOX,rect))))
+                        if strict:reasons[(rect,conf)]="DUPLICATE_BOX"
+                if strict:
+                    for rect,conf in candidates:
+                        reason=reasons.get((rect,conf),"RECOVERED_LOW_CONF" if conf<float(cfg["conf"]) else "ACCEPTED")
+                        entry=dict(frame=r["frame"],confidence=conf,decision=reason,**dict(zip(BOX,rect)),**evidence_frame[rect])
+                        candidate_audit.append(entry)
+                        if (rect,conf) in accepted:accepted_rows.append(entry)
+                        else:
+                            a,b,c,d=map(int,rect)
+                            cv2.rectangle(det_view,(a,b),(min(w-1,c),min(h-1,d)),(30,30,220),2)
+                            cv2.putText(det_view,reason,(a,max(16,b-20)),cv2.FONT_HERSHEY_SIMPLEX,.42,(30,30,220),1)
             else:
                 accepted=candidates
             for (a,b,c,d),conf in accepted:
@@ -227,7 +258,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
             state=(f"raw={len(candidates)} | accepted={len(detections)}" if v4 else f"detections={len(detections)}") if r["accepted"] else "FILTERED: "+r.get("reason","quality/stride")
             cv2.putText(det_view,f"Frame {r['frame']} | {state}",(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
             imwrite(det_images/f"frame_{r['frame']:08d}.jpg",det_view,95)
-            active_tracks=tracker.update(detections,img,camera_transform=motion.last_affine) if v4 else tracker.update(detections,img)
+            active_tracks=tracker.update(detections,img,camera_transform=motion.last_affine,include_tentative=True) if strict else tracker.update(detections,img,camera_transform=motion.last_affine) if v4 else tracker.update(detections,img)
             for track in active_tracks:
                 # Do not count or crop Kalman-only predictions or rejected frames.
                 if not r["accepted"] or track["predicted"] or track["missed_frames"] != 0:
@@ -245,14 +276,41 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     matches=[(box_iou(rect,bx),cf) for bx,cf in accepted]
                     best=max(matches,default=(0.,0.))
                     confidence_by_track[key]=best[1] if best[0]>=.3 else 0.
-                observed.append(dict(frame=r["frame"],time_seconds=r["time_seconds"],track_id=tid,
-                              **dict(zip(BOX,rect)),missed_frames=0,predicted=False))
+                    if strict:
+                        if best[0]<.30:continue
+                        evidence_by_track[key]=box_evidence(img,rect)
+                        if best[1]>=float(cfg["conf"]):high_hits[tid]+=1
+                        anchors[tid]=(int(r["frame"]),rect,high_hits[tid])
+                observation=dict(frame=r["frame"],time_seconds=r["time_seconds"],track_id=tid,
+                              **dict(zip(BOX,rect)),missed_frames=0,predicted=False)
+                if strict:
+                    if track.get("confirmed",False):
+                        if tid not in confirmed_ids:
+                            observed.extend(tentative.pop(tid,[]))
+                            confirmed_ids.add(tid)
+                        observed.append(observation)
+                    else:
+                        tentative[tid].append(observation)
+                else:
+                    observed.append(observation)
+            if strict:
+                # Expire old recovery anchors and unconfirmed buffers.
+                anchors={tid:v for tid,v in anchors.items() if int(r["frame"])-v[0]<=3}
+                for tid,buf in list(tentative.items()):
+                    if int(r["frame"])-int(buf[-1]["frame"])>3:tentative.pop(tid,None)
         if (start//args.detect_batch)%20 == 0:
             print(f"Tracked {min(start+len(block),len(frames))}/{len(frames)} frames",flush=True)
     write_csv(directory/"detections.csv",["frame","confidence",*BOX],detection_rows)
     if v4:
         write_csv(directory/"tracks_raw.csv",TRACK,observed)
         observed,audit=filter_tracks(observed,confidence_by_track)
+        if strict:
+            color_audit=summarize_tracks(observed,evidence_by_track)
+            observed=[r for r in observed if color_audit[int(r["track_id"])]["decision"]=="KEEP"]
+            write_csv(directory/"foreground_track_filter.csv",["track_id","observations","median_brown","median_green","brown_vote_fraction","ground_like_fraction","decision"],list(color_audit.values()))
+            fields=["frame","confidence","decision",*BOX,*COLOR_FIELDS]
+            write_csv(directory/"foreground_detection_audit.csv",fields,candidate_audit)
+            write_csv(directory/"accepted_detections.csv",fields,accepted_rows)
         write_csv(directory/"track_filter.csv",["track_id","observations","mean_detection_confidence","decision"],audit)
         write_csv(directory/"rejected_detections.csv",["frame","confidence","reason",*BOX],rejection)
         write_json(directory/"camera_motion.json",motion.records)
@@ -432,6 +490,10 @@ def render(run,frames,meta,overlay,out,stable=False):
     if detection_file.is_file():
         for det in read_csv(detection_file):
             detection_counts[int(det["frame"])]+=1
+    accepted_file=run/"tracking"/"accepted_detections.csv"
+    accepted_counts=defaultdict(int)
+    if accepted_file.is_file():
+        for det in read_csv(accepted_file):accepted_counts[int(det["frame"])]+=1
     images=out/"annotated_frames"
     images.mkdir()
     frame_rows=[]
@@ -495,6 +557,7 @@ def render(run,frames,meta,overlay,out,stable=False):
                 filter_reason=r.get("reason",""),raw_image=r["image_path"],
                 detection_image=f"tracking/detection_frames/frame_{fr:08d}.jpg" if detection_file.is_file() else "",
                 annotated_image=imgfile.relative_to(run).as_posix(),raw_detections=detection_counts[fr],
+                accepted_detections=accepted_counts[fr] if accepted_file.is_file() else "",
                 mature_observed=len(observed_ids["mature_coconut"]),young_observed=len(observed_ids["young_coconut"]),
                 flower_observed=len(observed_ids["coconut_flower"]),uncertain_observed=len(unknown_ids),
                 interpolated_boxes=interpolated,drawn_boxes=drawn))
@@ -529,6 +592,11 @@ def report(out,meta,times,observed,overlay,index):
         selected_crops=len(index),annotated_frames=len(list((out/"annotated_frames").glob("frame_*.jpg"))),
         interpolated_overlay_boxes=sum(r["overlay_type"]=="INTERPOLATED" for r in overlay),
         stage_seconds=times,model_validation="Not evaluated against physical-object ground truth")
+    audit_path=out.parent/"tracking"/"foreground_detection_audit.csv"
+    if audit_path.is_file():
+        from collections import Counter
+        stats["foreground_detection_decisions"]=dict(Counter(r["decision"] for r in read_csv(audit_path)))
+        stats["foreground_track_decisions"]=dict(Counter(r["decision"] for r in read_csv(out.parent/"tracking"/"foreground_track_filter.csv")))
     write_json(out/"v3_processing_summary.json",stats)
     items=[("Mature","mature_coconut_unique"),("Young","young_coconut_unique"),
            ("Flower structures","coconut_flower_structures_unique"),("Uncertain IDs","uncertain_global_ids")]
@@ -554,6 +622,7 @@ def arguments(argv=None):
     p=argparse.ArgumentParser(description="Coconut V3 offline frame-based pipeline")
     p.add_argument("--video",required=True)
     p.add_argument("--stable-v4",action="store_true")
+    p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--target-scope",help="Job snapshot JSON with target_scope keyframes")
     p.add_argument("--run-name",required=True)
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
@@ -601,6 +670,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     args=arguments(argv)
+    if args.strict_v4_filter and not args.stable_v4:raise ValueError("Foreground filtering requires V4")
     if args.stable_v4:
         from web_backend.target_scope import validate_scope,full_frame_scope
         if args.target_scope:
@@ -671,7 +741,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else [])))
+                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:

@@ -1,0 +1,92 @@
+"""Auditable V4.3 color/geometry heuristics; not a trained background or tree mask."""
+from collections import defaultdict
+import math
+import cv2
+import numpy as np
+
+COLOR_FIELDS=("brown","green","outer_green","outer_earth","area_fraction","aspect","ground_like")
+
+def _fractions(hsv,mask):
+    h,s,v=cv2.split(hsv)
+    brown=(h>=3)&(h<=26)&(s>=60)&(v>=35)&(v<=225)
+    green=(h>=27)&(h<=100)&(s>=38)&(v>=32)
+    neutral=(s<45)&(v>=25)&(v<215)
+    n=max(1,int(mask.sum()))
+    return (float((brown&mask).sum()/n),float((green&mask).sum()/n),
+            float(((brown|neutral)&mask).sum()/n))
+
+def box_evidence(image,rect):
+    """Measure real source pixels, before resize/padding or drawing boxes."""
+    h,w=image.shape[:2]
+    a,b,c,d=rect
+    x1,y1=max(0,int(a)),max(0,int(b))
+    x2,y2=min(w,math.ceil(c)),min(h,math.ceil(d))
+    bw,bh=x2-x1,y2-y1
+    if bw<1 or bh<1:raise ValueError("Invalid evidence box")
+    crop=image[y1:y2,x1:x2]
+    crop=cv2.resize(crop,(64,64),interpolation=cv2.INTER_AREA)
+    yy,xx=np.ogrid[:64,:64]
+    core=((xx-31.5)/27)**2+((yy-31.5)/27)**2<=1
+    brown,green,_=_fractions(cv2.cvtColor(crop,cv2.COLOR_BGR2HSV),core)
+    # Ring around the box, excluding the object. Never treat padding as image.
+    mx,my=max(1,round(bw*.45)),max(1,round(bh*.45))
+    l,t,r,bot=max(0,x1-mx),max(0,y1-my),min(w,x2+mx),min(h,y2+my)
+    outer=image[t:bot,l:r]
+    mask=np.ones(outer.shape[:2],np.uint8)
+    mask[y1-t:y2-t,x1-l:x2-l]=0
+    outer=cv2.resize(outer,(96,96),interpolation=cv2.INTER_AREA)
+    mask=cv2.resize(mask,(96,96),interpolation=cv2.INTER_NEAREST)>0
+    _,og,oe=_fractions(cv2.cvtColor(outer,cv2.COLOR_BGR2HSV),mask)
+    # Strong bottom/ground-like evidence needs several independent conditions.
+    # It is still only a heuristic; a low fruit may satisfy it.
+    ground=bool(mask.sum()>=500 and (y1+y2)/2>=.76*h and y2>=.86*h
+                and green<=.16 and og<=.10 and oe>=.62)
+    return dict(brown=brown,green=green,outer_green=og,outer_earth=oe,
+                area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground)
+
+def reject_detection(e):
+    if e["brown"]>=.65 and e["green"]<=.12:return "BROWN_DOMINANT"
+    if e["aspect"]>5.0:return "EXTREME_ASPECT"
+    if e["area_fraction"]>.78 or (e["area_fraction"]>.42 and e["green"]<.25):
+        return "OVERSIZED_BOX"
+    return ""
+
+def summarize_tracks(rows,evidence):
+    grouped=defaultdict(list)
+    for r in rows:
+        key=(int(r["frame"]),int(r["track_id"]))
+        if key in evidence:grouped[key[1]].append(evidence[key])
+    out={}
+    for tid,es in grouped.items():
+        n=len(es)
+        brown=float(np.median([e["brown"] for e in es]))
+        green=float(np.median([e["green"] for e in es]))
+        ground=float(np.mean([e["ground_like"] for e in es]))
+        brown_votes=float(np.mean([e["brown"]>=.46 and e["green"]<=.16 for e in es]))
+        decision="KEEP"
+        if n>=3 and brown_votes>=.67:decision="REJECT_BROWN_TRACK"
+        elif n>=3 and ground>=.80:decision="REJECT_GROUND_LIKE_TRACK"
+        out[tid]=dict(track_id=tid,observations=n,median_brown=brown,median_green=green,
+                      brown_vote_fraction=brown_votes,ground_like_fraction=ground,decision=decision)
+    return out
+
+def young_color_conflict(members,audit):
+    """Do not promote weak-green, brown-like tracks to confirmed young fruit."""
+    for tid in members:
+        e=audit.get(int(tid))
+        if e and int(e["observations"])>=3 and float(e["median_brown"])>=.28 and float(e["median_green"])<=.16:
+            return True
+    return False
+
+def can_recover(rect,frame,anchors,motion):
+    """Low confidence boxes may continue a recently observed, strong track only."""
+    from scripts.pipeline.stable_tracking import project,iou
+    matches=[]
+    for tid,(last,box,high_hits) in anchors.items():
+        if high_hits<3 or not 1<=frame-last<=3:continue
+        predicted=project(np.array(box),last,frame,motion)
+        if predicted is not None:
+            score=iou(rect,predicted)
+            if score>=.50:matches.append((score,tid))
+    matches.sort(reverse=True)
+    return bool(matches and (len(matches)==1 or matches[0][0]-matches[1][0]>=.15))
