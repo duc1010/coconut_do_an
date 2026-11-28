@@ -70,7 +70,7 @@ class CoconutClassifier:
         print(f"Classes: {self.class_names}")
 
     @torch.inference_mode()
-    def predict_batch(self, images):
+    def predict_batch(self, images, include_embedding=False):
         """
         images: List[PIL.Image]
         return: List[dict]
@@ -84,14 +84,23 @@ class CoconutClassifier:
             for image in images
         ]).to(self.device)
 
-        logits = self.model(batch)
+        if include_embedding:
+            captured=[]
+            handle=self.model.avgpool.register_forward_hook(lambda module,inputs,output:captured.append(output.flatten(1)))
+            try:
+                logits=self.model(batch)
+            finally:
+                handle.remove()
+            embeddings=torch.nn.functional.normalize(captured[0],dim=1).cpu().tolist()
+        else:
+            logits = self.model(batch)
         probabilities = torch.softmax(logits, dim=1)
 
         probabilities = probabilities.cpu()
 
         results = []
 
-        for probs in probabilities:
+        for i,probs in enumerate(probabilities):
             predicted_idx = int(torch.argmax(probs).item())
 
             results.append({
@@ -102,6 +111,7 @@ class CoconutClassifier:
                     for idx, class_name in enumerate(self.class_names)
                 },
             })
+            if include_embedding:results[-1]['embedding']=embeddings[i]
 
         return results
 

@@ -165,6 +165,13 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     det_images=directory/"detection_frames"
     det_images.mkdir()
     observed = []
+    v4=getattr(args,"stable_v4",False)
+    if v4:
+        from scripts.pipeline.stable_tracking import CameraMotion,deduplicate,filter_tracks,iou as box_iou
+        from web_backend.target_scope import region_at,inside_scope
+        motion=CameraMotion()
+        confidence_by_track={}
+        rejection=[]
     seen = set()
     detection_rows = []
     w,h = meta["width"],meta["height"]
@@ -180,7 +187,13 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         by_index = dict(zip(good,predictions))
         for i,(r,img) in enumerate(zip(block,images)):
             detections = []
+            candidates=[]
             det_view=img.copy()
+            if v4:
+                motion.add(r["frame"],img)
+                region=region_at(args.scope,(int(r["frame"])-1)/max(1,len(frames)-1))
+                rx,ry,rw,rh=region
+                cv2.rectangle(det_view,(int(rx*w),int(ry*h)),(int((rx+rw)*w),int((ry+rh)*h)),(255,180,0),2)
             if i in by_index:
                 for box in by_index[i].boxes:
                     if int(box.cls.item()) != int(cfg["class_id"]):
@@ -190,12 +203,26 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                         continue
                     a,b,c,d = rect
                     conf = float(box.conf.item())
-                    detections.append(([a,b,c-a,d-b],conf,"coconut"))
+                    candidates.append((rect,conf))
                     detection_rows.append(dict(frame=r["frame"],confidence=conf,**dict(zip(BOX,rect))))
                     x1,y1,x2,y2=map(int,rect)
                     cv2.rectangle(det_view,(x1,y1),(min(w-1,x2),min(h-1,y2)),(0,200,255),2)
                     cv2.putText(det_view,f"coconut_object {conf:.2f}",(x1,max(16,y1-6)),
                                 cv2.FONT_HERSHEY_SIMPLEX,.5,(0,200,255),2)
+            if v4:
+                eligible=[]
+                for rect,conf in candidates:
+                    a,b,c,d=rect
+                    reason="OUTSIDE_TARGET" if not inside_scope(rect,region,w,h) else "TINY_BOX" if min(c-a,d-b)<8 else ""
+                    if reason:rejection.append(dict(frame=r["frame"],confidence=conf,reason=reason,**dict(zip(BOX,rect))))
+                    else:eligible.append((rect,conf))
+                accepted=deduplicate(eligible)
+                for rect,conf in eligible:
+                    if (rect,conf) not in accepted:rejection.append(dict(frame=r["frame"],confidence=conf,reason="DUPLICATE_BOX",**dict(zip(BOX,rect))))
+            else:
+                accepted=candidates
+            for (a,b,c,d),conf in accepted:
+                detections.append(([a,b,c-a,d-b],conf,"coconut"))
             state=f"detections={len(detections)}" if r["accepted"] else "FILTERED: "+r.get("reason","quality/stride")
             cv2.putText(det_view,f"Frame {r['frame']} | {state}",(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
             imwrite(det_images/f"frame_{r['frame']:08d}.jpg",det_view,95)
@@ -211,11 +238,21 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                 if key in seen:
                     raise RuntimeError(f"Duplicate tracking observation: {key}")
                 seen.add(key)
+                if v4:
+                    matches=[(box_iou(rect,bx),cf) for bx,cf in accepted]
+                    best=max(matches,default=(0.,0.))
+                    confidence_by_track[key]=best[1] if best[0]>=.3 else 0.
                 observed.append(dict(frame=r["frame"],time_seconds=r["time_seconds"],track_id=tid,
                               **dict(zip(BOX,rect)),missed_frames=0,predicted=False))
         if (start//args.detect_batch)%20 == 0:
             print(f"Tracked {min(start+len(block),len(frames))}/{len(frames)} frames",flush=True)
     write_csv(directory/"detections.csv",["frame","confidence",*BOX],detection_rows)
+    if v4:
+        write_csv(directory/"tracks_raw.csv",TRACK,observed)
+        observed,audit=filter_tracks(observed,confidence_by_track)
+        write_csv(directory/"track_filter.csv",["track_id","observations","mean_detection_confidence","decision"],audit)
+        write_csv(directory/"rejected_detections.csv",["frame","confidence","reason",*BOX],rejection)
+        write_json(directory/"camera_motion.json",motion.records)
     write_csv(directory/"tracks.csv",TRACK,observed)
     return observed
 
@@ -337,19 +374,23 @@ def classify(run,index,args,device):
     classifier=CoconutClassifier(weights_path=str(path(args.cls_weights)),image_size=args.cls_size,
                                   device="cuda:0" if device==0 else "cpu")
     rows=[]
+    embedding_rows=[]
     for start in range(0,len(index),args.cls_batch):
         block=index[start:start+args.cls_batch]
         imgs=[]
         for r in block:
             with Image.open(run/"crops"/r["image_path"]) as image:
                 imgs.append(image.convert("RGB"))
-        predictions=classifier.predict_batch(imgs)
+        predictions=classifier.predict_batch(imgs,include_embedding=True) if getattr(args,"stable_v4",False) else classifier.predict_batch(imgs)
         if len(predictions)!=len(block):
             raise RuntimeError("Classification batch size mismatch")
         for r,p in zip(block,predictions):
+            if getattr(args,"stable_v4",False):
+                embedding_rows.append(dict(track_id=r["track_id"],frame=r["frame"],embedding=p["embedding"]))
             rows.append(dict(r,predicted_class=p["predicted_class"],confidence=p["confidence"],
                             **{f"prob_{c}":p["probabilities"][c] for c in CLASSES}))
     write_csv(run/"classification_predictions.csv",PRED,rows)
+    if embedding_rows:write_json(run/"deep_embeddings.json",embedding_rows)
 
 
 def module(name,*argv):
@@ -436,7 +477,7 @@ def render(run,frames,meta,overlay,out):
                     global_id=gid,final_class=label_class if confirmed else "uncertain",
                     class_confidence=info.get("class_confidence",""),status=status,
                     overlay_type=t["overlay_type"],x1=a,y1=b,x2=c,y2=d))
-            caption=f"V3 | frame {fr} | boxes {drawn}"+(" | filtered" if not r["accepted"] else "")
+            caption=f"Offline | frame {fr} | boxes {drawn}"+(" | filtered" if not r["accepted"] else "")
             cv2.putText(img,caption,(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
             imgfile=images/f"frame_{fr:08d}.jpg"
             imwrite(imgfile,img,95)
@@ -502,6 +543,8 @@ def report(out,meta,times,observed,overlay,index):
 def arguments(argv=None):
     p=argparse.ArgumentParser(description="Coconut V3 offline frame-based pipeline")
     p.add_argument("--video",required=True)
+    p.add_argument("--stable-v4",action="store_true")
+    p.add_argument("--target-scope",help="Job snapshot JSON with target_scope keyframes")
     p.add_argument("--run-name",required=True)
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
     p.add_argument("--det-weights",default=None)
@@ -548,6 +591,10 @@ def arguments(argv=None):
 
 def main(argv=None):
     args=arguments(argv)
+    if args.stable_v4:
+        from web_backend.target_scope import validate_scope
+        if not args.target_scope:raise ValueError("V4 requires target-tree keyframes")
+        args.scope=validate_scope(json.loads(path(args.target_scope).read_text(encoding="utf-8"))["target_scope"])
     import torch
     import yaml
     from ultralytics import YOLO
@@ -582,7 +629,7 @@ def main(argv=None):
         write_json(run/"pipeline_settings.json",dict(**vars(args),resolved_video=str(video),
                     detector_config=cfg["detector"],tracker_config=cfg["deepsort"],
                     detector_weights=str(weights),classifier_weights=str(path(args.cls_weights)),
-                    resolved_device="cuda:0" if use_gpu else "cpu",pipeline_version="V3_offline"))
+                    resolved_device="cuda:0" if use_gpu else "cpu",pipeline_version="V4_offline" if args.stable_v4 else "V3_offline"))
         frames,meta=stage("frame_extraction",lambda:extract_frames(video,run,args))
         def detection_tracking():
             detector=YOLO(str(weights))
@@ -592,7 +639,12 @@ def main(argv=None):
             return track_frames(run,frames,meta,detector,tracker,cfg["detector"],args,device)
         print(f"Detection input: {args.det_size}x{args.det_size} | Classification input: {args.cls_size}x{args.cls_size}",flush=True)
         observed=stage("detection_tracking",detection_tracking)
-        overlay=stage("bbox_smoothing",lambda:smooth_tracks(observed,args.interpolate_gap,args.smooth_iou,args.smooth_strength))
+        if args.stable_v4:
+            from scripts.pipeline.stable_tracking import stable_overlay
+            motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
+            overlay=stage("bbox_smoothing",lambda:stable_overlay(observed,motion,args.interpolate_gap,args.smooth_strength))
+        else:
+            overlay=stage("bbox_smoothing",lambda:smooth_tracks(observed,args.interpolate_gap,args.smooth_iou,args.smooth_strength))
         write_csv(run/"tracking"/"overlay_tracks.csv",[*TRACK,"overlay_type"],overlay)
         index=stage("crop_selection",lambda:select_crops(run,frames,observed,args))
         stage("classification",lambda:classify(run,index,args,device))
@@ -603,9 +655,15 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--max-embed-crops",min(8,args.max_crops_per_track)))
+                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else [])))
         else:
             empty_result(final,run,frames,observed,args)
+        if args.stable_v4:
+            identity={int(r["local_track_id"]):r["global_id"] for r in read_csv(final/"global_id_mapping.csv")}
+            overlay=stable_overlay([r for r in observed if int(r["track_id"]) in identity],motion,args.interpolate_gap,args.smooth_strength,identity)
+            from web_backend.target_scope import inside_scope,region_at
+            overlay=[r for r in overlay if inside_scope(box_of(r),region_at(args.scope,(int(r["frame"])-1)/max(1,len(frames)-1)),meta["width"],meta["height"])]
+            write_csv(run/"tracking"/"overlay_final.csv",[*TRACK,"overlay_type"],overlay)
         if args.bunch_context:
             from scripts.pipeline.bunch_context import apply_context
             stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight))

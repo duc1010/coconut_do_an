@@ -100,7 +100,7 @@ def model_profile():
         raise HTTPException(503,"Invalid model profile; check configs/pipeline/web_model.yaml") from exc
 
 @app.post("/api/jobs",status_code=202)
-async def create_job(file:UploadFile=File(...),confidence:float|None=Form(None,ge=.01,le=.99),bunch_context:bool|None=Form(None),profile_sha256:str|None=Form(None)):
+async def create_job(file:UploadFile=File(...),confidence:float|None=Form(None,ge=.01,le=.99),bunch_context:bool|None=Form(None),profile_sha256:str|None=Form(None),target_scope:str|None=Form(None)):
     # V3 is a video pipeline. Do not fabricate image-only tracking results.
     filename=Path((file.filename or "").replace("\\","/")).name
     if Path(filename).suffix.lower()!=".mp4": raise HTTPException(415,"MP4 required")
@@ -108,6 +108,15 @@ async def create_job(file:UploadFile=File(...),confidence:float|None=Form(None,g
     if profile_sha256 is not None and profile_sha256!=current["profile_sha256"]:
         raise HTTPException(409,"Model configuration changed; reload the page before submitting")
     frozen=profiles.snapshot(current["profile"],confidence,bunch_context)
+    if frozen["profile"]["pipeline"]["version"]=="V4":
+        from .target_scope import validate_scope
+        try:
+            if not target_scope or len(target_scope)>20000:raise ValueError("Select target-tree keyframes")
+            scope=validate_scope(json.loads(target_scope))
+        except (ValueError,TypeError) as exc:
+            raise HTTPException(422,str(exc)) from exc
+        frozen["target_scope"]=scope
+        frozen["target_scope_sha256"]=profiles.digest(scope)
     confidence=frozen["profile"]["detection"]["confidence"]
     bunch_context=frozen["profile"]["bunch_context"]["enabled"]
     jid="web_"+uuid.uuid4().hex

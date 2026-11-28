@@ -44,7 +44,7 @@ def strong_conflict(means, a, b, minimum_confidence=.85):
             float(pb.max()) >= minimum_confidence)
 
 
-def automatic_groups(features, observed, means, threshold=.90):
+def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None):
     """Return merged groups, ALL high-similarity edges and reason-coded decisions.
 
     Full pairwise association, no top-250 clipping. Keeps a conservative
@@ -73,10 +73,17 @@ def automatic_groups(features, observed, means, threshold=.90):
             incompatible_class = any(strong_conflict(means, i, j) for i in ma for j in mb)
             too_different = any(float(sims[idx[i], idx[j]]) < threshold - 1e-8
                                 for i in ma for j in mb)
+            ordered=sorted(ma|mb,key=lambda t:spans[t][0])
+            spatial_conflict=spatial is not None and any(not spatial(i,j) for i,j in zip(ordered,ordered[1:]))
+            deep_conflict=deep is not None and any(i not in deep or j not in deep or float(deep[i]@deep[j])<.82 for i in ma for j in mb)
             if incompatible_time:
                 result = "BLOCKED_TEMPORAL_OVERLAP"
             elif incompatible_class:
                 result = "BLOCKED_CLASS_CONFLICT"
+            elif spatial_conflict:
+                result = "BLOCKED_SPATIAL_MOTION"
+            elif deep_conflict:
+                result = "BLOCKED_DEEP_FEATURE"
             elif too_different:
                 result = "BLOCKED_GROUP_SIMILARITY"
             else:
@@ -134,8 +141,23 @@ def run_auto(args):
     preds, observed, active, unclassified = load_data(run, args.allow_legacy_crops)
     feats, reps, quality = track_features(preds, args.max_embed_crops)
     means = class_means(preds)
+    spatial=deep=None
+    if getattr(args,"stable_v4",False):
+        from collections import defaultdict
+        from scripts.pipeline.stable_tracking import endpoint_ok
+        from .global_reid_yield import read_csv,normalize
+        tracks=defaultdict(list)
+        for row in read_csv(run/"tracking"/"tracks.csv",["track_id","frame"]):
+            tracks[int(row["track_id"])].append(row)
+        for seq in tracks.values():seq.sort(key=lambda r:int(r["frame"]))
+        motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
+        spatial=lambda i,j:endpoint_ok(tracks[i][-1],tracks[j][0],motion,45)
+        vectors=defaultdict(list)
+        for row in json.loads((run/"deep_embeddings.json").read_text()):
+            vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
+        deep={k:normalize(np.mean(v,axis=0)) for k,v in vectors.items() if len(v)>=3}
     dsu, pairs, totals, sim_matrix, ids = automatic_groups(
-        feats, observed, means, args.min_similarity)
+        feats, observed, means, args.min_similarity,spatial,deep)
     # Tracklets with no usable appearance descriptor remain separate Global IDs.
     groups = [set(x) for x in dsu.member.values()]
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
@@ -217,7 +239,7 @@ def run_auto(args):
     yield_row = {
         'video_run': run.name,
         'status': 'AUTO_HEURISTIC_NOT_GT_VALIDATED',
-        'reid_similarity_method': 'cosine_center_HSV_histogram_edge_orientation',
+        'reid_similarity_method': 'HSV_edge_plus_ResNet_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation',
         'reid_similarity_threshold': args.min_similarity,
         'local_track_ids_classified': len(preds),
         'global_ids_classified': len(groups),
@@ -246,10 +268,10 @@ def run_auto(args):
         'threshold': args.min_similarity,
         'all_high_similarity_pairs_evaluated': len(pairs),
         'count_by_pair_result': dict(totals),
-        'grouping': 'greedy_descending_complete_link_with_nonoverlap_and_class_guards',
+        'grouping': 'complete_link_with_motion_and_deep_gates' if spatial is not None else 'greedy_descending_complete_link_with_nonoverlap_and_class_guards',
         'manual_review_required': False,
         'source_files_modified': False,
-        'appearance_model': 'nonlearned_HSV_edge_features',
+        'appearance_model': 'HSV_edge_plus_ResNet101_classifier_features' if spatial is not None else 'nonlearned_HSV_edge_features',
         'limitations': [
             '0.90 is cosine descriptor similarity, NOT 90% probability of same physical fruit',
             'False merges and missed merges remain possible',
@@ -280,6 +302,7 @@ def main():
     p.add_argument('--class-threshold', type=float, default=.60)
     p.add_argument('--max-embed-crops', type=int, default=8)
     p.add_argument('--allow-legacy-crops', action='store_true')
+    p.add_argument('--stable-v4', action='store_true')
     a = p.parse_args()
     if not (0.0 <= a.min_similarity <= 1.0) or not math.isfinite(a.min_similarity):
         p.error('--min-similarity must be in [0,1]')

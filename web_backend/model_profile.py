@@ -16,7 +16,7 @@ from .db import ROOT, DATA, run_dir, now
 class Strict(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True,allow_inf_nan=False)
 class Pipeline(Strict):
-    version:Literal["V3"]
+    version:Literal["V3","V4"]
     revision:str=Field(min_length=1,max_length=80)
 class Detection(Strict):
     model:str=Field(pattern=r"^[A-Za-z0-9_.-]{1,80}$")
@@ -104,6 +104,10 @@ def read_snapshot(jid):
     data=json.loads(path.read_text(encoding="utf-8"))
     profile=Profile.model_validate(data["profile"]).model_dump()
     if data["profile_sha256"]!=digest(profile):raise ValueError("Job profile integrity mismatch")
+    if profile["pipeline"]["version"]=="V4":
+        from .target_scope import validate_scope
+        scope=validate_scope(data.get("target_scope"))
+        if data.get("target_scope_sha256")!=digest(scope):raise ValueError("Target scope integrity mismatch")
     return data
 
 def sha_file(path):
@@ -144,7 +148,7 @@ def metadata(jid):
                 det_size=p["detection"]["image_size"],cls_size=p["classification"]["image_size"],
                 reid_threshold=p["reid"]["similarity_threshold"],bunch_context=p["bunch_context"]["enabled"],
                 confidence=p["detection"]["confidence"],profile_sha256=snap["profile_sha256"],
-                origin=snap["origin"],profile=p,execution=execution,resolved_device=actual.get("resolved_device"))
+                origin=snap["origin"],profile=p,target_scope=snap.get("target_scope"),target_scope_sha256=snap.get("target_scope_sha256"),execution=execution,resolved_device=actual.get("resolved_device"))
         if actual:
             return dict(version=actual.get("pipeline_version"),revision=None,det_size=actual.get("det_size"),
                 cls_size=actual.get("cls_size"),reid_threshold=actual.get("min_similarity"),
@@ -169,6 +173,7 @@ def worker_arguments(profile,folder,jid,device):
         "crop-size":k["size"],"max-crops-per-track":k["max_per_track"],"smooth-strength":s["strength"],
         "smooth-iou":s["iou"],"interpolate-gap":s["interpolate_gap"]}
     for name,value in options.items():args.extend(["--"+name,str(value)])
+    if p["pipeline"]["version"]=="V4":args.extend(["--stable-v4","--target-scope",str(folder/"model_profile.json")])
     if b["enabled"]:args.append("--bunch-context")
     if not q["enabled"]:args.append("--no-quality-filter")
     return args

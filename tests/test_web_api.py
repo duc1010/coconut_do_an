@@ -21,7 +21,7 @@ class WebTests(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None,None,None)
     def upload(self):
-        return self.client.post("/api/jobs",files={"file":("test.mp4",b"\x00\x00\x00\x18ftypisom"+b"\x00"*40,"video/mp4")},data={"bunch_context":"true","confidence":".3"})
+        return self.client.post("/api/jobs",files={"file":("test.mp4",b"\x00\x00\x00\x18ftypisom"+b"\x00"*40,"video/mp4")},data={"bunch_context":"true","confidence":".3","target_scope":json.dumps([{"t":0,"x":0,"y":0,"w":1,"h":1},{"t":1,"x":0,"y":0,"w":1,"h":1}])})
     def test_upload_queue_and_claim(self):
         r=self.upload()
         self.assertEqual(r.status_code,202,r.text)
@@ -45,6 +45,8 @@ class WebTests(unittest.TestCase):
         args=p.worker_arguments(frozen["profile"],p.job_folder(j["id"]),j["id"],"cpu")
         self.assertEqual(args[args.index("--det-size")+1],"768")
         self.assertEqual(args[args.index("--cls-size")+1],"768")
+        self.assertIn("--stable-v4",args)
+        self.assertEqual(len(frozen["target_scope"]),2)
         self.assertEqual(args[args.index("--context-weight")+1],"0.45")
         changed=p.load_profile()
         changed["detection"]["image_size"]=640

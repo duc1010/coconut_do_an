@@ -1,9 +1,11 @@
-import {useEffect,useState} from "react";
+import {useEffect,useState,useRef} from "react";
 import {asset,feedback} from "../services/api.js";
 import GroundTruthEditor from "./GroundTruthEditor.jsx";
 function statsValues(s){return [s.mature_coconut_unique,s.young_coconut_unique,s.coconut_flower_structures_unique,s.uncertain_global_ids].filter(Number.isFinite)}
 export default function DetectionResult({id,data}){
  const {summary:s,processing:p,objects,frames}=data;
+ const resultVideo=useRef(null),[speed,setSpeed]=useState(.7);
+ useEffect(()=>{if(resultVideo.current)resultVideo.current.playbackRate=speed},[speed,data.video_url]);
  const [frame,setFrame]=useState(1),[filter,setFilter]=useState("all"),[vote,setVote]=useState(""),[comment,setComment]=useState(""),[msg,setMsg]=useState(""),[selected,setSelected]=useState(null),[videoError,setVideoError]=useState(false);
  useEffect(()=>{if(!selected)return;const close=e=>{if(e.key==="Escape")setSelected(null)};window.addEventListener("keydown",close);return()=>window.removeEventListener("keydown",close)},[selected]);
  const outlook=data.forecast;
@@ -18,7 +20,7 @@ export default function DetectionResult({id,data}){
  return <section className="cv-results"><div className="uav-panel"><h2>Analysis results</h2><p className="muted">Visible-object estimates, not validated biological yield or number of palms.</p>
  <div className="cv-kpis">{stats.map(([label,value],i)=><div key={label} style={{borderTop:"4px solid "+palette[i]}}><span>{label}</span><strong>{value??"—"}</strong></div>)}</div>
  <p>Local IDs: {s.local_track_ids_classified} · Global IDs: {s.global_ids_classified} · Re-ID merges: {s.auto_merges_executed} · Frames: {p.decoded_frames} · Processing: {p.stage_seconds?.total??"—"} s</p>
- <video className="cv-video" src={asset(data.video_url)} controls preload="metadata" onError={()=>setVideoError(true)}/>{videoError&&<p role="alert">Browser playback failed. Download the video or inspect frames below.</p>}{!data.browser_encoded&&<p className="muted">Original codec may not play in this browser; use frame viewer or download. {data.video_status?.reason||""}</p>}
+ <label>Playback speed <select value={speed} onChange={e=>setSpeed(+e.target.value)}>{[.5,.7,1,1.5].map(v=><option key={v} value={v}>{v}×</option>)}</select></label><video ref={resultVideo} className="cv-video" src={asset(data.video_url)} controls preload="metadata" onLoadedMetadata={e=>{e.currentTarget.playbackRate=speed}} onError={()=>setVideoError(true)}/>{videoError&&<p role="alert">Browser playback failed. Download the video or inspect frames below.</p>}{!data.browser_encoded&&<p className="muted">Original codec may not play in this browser; use frame viewer or download. {data.video_status?.reason||""}</p>}
  <div className="cv-links"><a href={asset(data.video_url)} download>Download video</a><a href={asset(data.csv_url)} download>Yield CSV</a><a href={asset(data.gallery_url)} target="_blank" rel="noreferrer">Re-ID evidence</a></div>
  <p>Offline analysis completed. No live camera or real-time inference.</p></div>
  <section className="uav-panel"><h2>Observed class distribution</h2><div className="cv-chart">{stats.map(([label,n],i)=><div className="cv-chart-row" key={label}><span>{label}</span><div className="cv-chart-track"><div style={{width:(n||0)/max*100+"%",background:palette[i]}}/></div><strong>{n??"—"}</strong></div>)}</div><p className="muted">Unique Global IDs, not total fruits on a plantation.</p></section>

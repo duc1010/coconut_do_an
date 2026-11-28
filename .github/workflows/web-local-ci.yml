@@ -1,7 +1,7 @@
 name: Coconut Web Integration CI
 on:
   push:
-    branches: [feature/web-local-deployment, optimization/docker-lightweight-gpu]
+    branches: [feature/web-local-deployment, optimization/docker-lightweight-gpu, feature/pipeline-v4-stable-tracking]
   workflow_dispatch:
 jobs:
   tests:
@@ -17,6 +17,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_checkpoint_compat.py -v
       - run: python -m unittest discover -s tests -p test_web_api.py -v
       - run: python -m unittest discover -s tests -p test_v3_offline.py -v
+      - run: python -m unittest discover -s tests -p test_stable_tracking.py -v
       - run: python -m unittest discover -s tests -p test_benchmark_detection.py -v
       - uses: actions/setup-node@v4
         with:
