@@ -29,3 +29,13 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p[0]["decision"],"BLOCKED_TEMPORAL_OVERLAP")
         d,p,*_=automatic_groups(f,{1:{1,2},2:{200,201}},means,.8,lambda i,j:True,f)
         self.assertEqual(len(d.member),1)
+
+    def test_deep_threshold_override(self):
+        f={1:np.array([1.,0.]),2:np.array([1.,0.])}
+        d={1:np.array([1.,0.]),2:np.array([.81,np.sqrt(1-.81**2)])}
+        means={i:np.array([.01,.98,.01]) for i in f}
+        obs={1:{1,2},2:{200,201}}
+        groups,p,*_=automatic_groups(f,obs,means,.8,lambda i,j:True,d)
+        self.assertEqual(p[0]["decision"],"BLOCKED_DEEP_FEATURE")
+        groups,p,*_=automatic_groups(f,obs,means,.8,lambda i,j:True,d,.8)
+        self.assertEqual(p[0]["decision"],"AUTO_MERGED")

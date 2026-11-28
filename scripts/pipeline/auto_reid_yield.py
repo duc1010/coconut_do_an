@@ -44,7 +44,7 @@ def strong_conflict(means, a, b, minimum_confidence=.85):
             float(pb.max()) >= minimum_confidence)
 
 
-def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None):
+def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None, deep_threshold=.82):
     """Return merged groups, ALL high-similarity edges and reason-coded decisions.
 
     Full pairwise association, no top-250 clipping. Keeps a conservative
@@ -70,7 +70,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
         for score,a,b in high_edges:
             if overlap(spans[a],spans[b]) or strong_conflict(means,a,b):continue
             i,j=sorted((a,b),key=lambda t:spans[t][0])
-            if i not in deep or j not in deep or float(deep[i]@deep[j])<.82 or not spatial(i,j):continue
+            if i not in deep or j not in deep or float(deep[i]@deep[j])<deep_threshold or not spatial(i,j):continue
             plausible_edges.setdefault(a,[]).append((b,score))
             plausible_edges.setdefault(b,[]).append((a,score))
     def ambiguous(a,b,score):
@@ -88,7 +88,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
                                 for i in ma for j in mb)
             ordered=sorted(ma|mb,key=lambda t:spans[t][0])
             spatial_conflict=spatial is not None and any(not spatial(i,j) for i,j in zip(ordered,ordered[1:]))
-            deep_conflict=deep is not None and any(i not in deep or j not in deep or float(deep[i]@deep[j])<.82 for i in ma for j in mb)
+            deep_conflict=deep is not None and any(i not in deep or j not in deep or float(deep[i]@deep[j])<deep_threshold for i in ma for j in mb)
             if incompatible_time:
                 result = "BLOCKED_TEMPORAL_OVERLAP"
             elif incompatible_class:
@@ -176,7 +176,7 @@ def run_auto(args):
             vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
         deep={k:normalize(np.mean(v,axis=0)) for k,v in vectors.items() if len(v)>=3}
     dsu, pairs, totals, sim_matrix, ids = automatic_groups(
-        feats, observed, means, args.min_similarity,spatial,deep)
+        feats, observed, means, args.min_similarity,spatial,deep,args.deep_similarity)
     # Tracklets with no usable appearance descriptor remain separate Global IDs.
     groups = [set(x) for x in dsu.member.values()]
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
@@ -297,6 +297,7 @@ def run_auto(args):
         'created_utc': datetime.now(timezone.utc).isoformat(),
         'source_run': str(run), 'output': str(out),
         'threshold': args.min_similarity,
+        'deep_similarity_threshold': args.deep_similarity if deep is not None else None,
         'scene_revisit_enabled': revisit is not None,
         'scene_verified_pairs': sum(e['verified'] for e in revisit.audit.values()) if revisit is not None else 0,
         'all_high_similarity_pairs_evaluated': len(pairs),
@@ -338,7 +339,9 @@ def main():
     p.add_argument('--stable-v4', action='store_true')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--scene-reid', action='store_true')
+    p.add_argument('--deep-similarity', type=float, default=.82)
     a = p.parse_args()
+    if not 0 <= a.deep_similarity <= 1:p.error('--deep-similarity must be in [0,1]')
     if not (0.0 <= a.min_similarity <= 1.0) or not math.isfinite(a.min_similarity):
         p.error('--min-similarity must be in [0,1]')
     if a.min_crops < 1 or a.max_embed_crops < 1 or not 0 <= a.class_threshold <= 1:

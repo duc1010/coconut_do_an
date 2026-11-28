@@ -652,6 +652,7 @@ def arguments(argv=None):
     p.add_argument("--max-crops-per-track",type=int,default=8)
     p.add_argument("--crop-size",type=int,default=1080)
     p.add_argument("--min-similarity",type=float,default=.90)
+    p.add_argument("--deep-similarity",type=float,default=.82)
     p.add_argument("--min-crops",type=int,default=3)
     p.add_argument("--class-threshold",type=float,default=.60)
     p.add_argument("--smooth-strength",type=float,default=.35)
@@ -664,7 +665,7 @@ def arguments(argv=None):
         p.error("Invalid batch, stride, crop count or image size")
     if a.max_frames<0 or a.interpolate_gap<0 or not 1<=a.jpeg_quality<=100:
         p.error("Invalid max-frames, interpolation gap or JPEG quality")
-    if not all(math.isfinite(x) and 0<=x<=1 for x in (a.max_clipped,a.min_similarity,a.class_threshold,a.smooth_strength,a.smooth_iou)):
+    if not all(math.isfinite(x) and 0<=x<=1 for x in (a.max_clipped,a.min_similarity,a.deep_similarity,a.class_threshold,a.smooth_strength,a.smooth_iou)):
         p.error("Ratios must be finite in [0,1]")
     if not math.isfinite(a.context_weight) or not 0<=a.context_weight<=.5:
         p.error("Context weight must be in [0,0.5]")
@@ -746,7 +747,7 @@ def main(argv=None):
                 run/"classification_predictions.csv","--output",run/"track_classification.csv",
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
-                "--min-similarity",args.min_similarity,"--min-crops",args.min_crops,
+                "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
                 "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)

@@ -48,6 +48,7 @@ class WebTests(unittest.TestCase):
         self.assertIn("--stable-v4",args)
         self.assertIn("--strict-v4-filter",args)
         self.assertIn("--scene-reid",args)
+        self.assertEqual(args[args.index("--deep-similarity")+1],"0.8")
         self.assertEqual(args[args.index("--min-similarity")+1],"0.8")
         self.assertEqual(profile["profile"]["reid"]["similarity_threshold"],.8)
         self.assertEqual(len(frozen["target_scope"]),2)
