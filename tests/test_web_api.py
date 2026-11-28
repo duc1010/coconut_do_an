@@ -47,6 +47,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(args[args.index("--cls-size")+1],"768")
         self.assertIn("--stable-v4",args)
         self.assertIn("--strict-v4-filter",args)
+        self.assertEqual(args[args.index("--min-similarity")+1],"0.8")
+        self.assertEqual(profile["profile"]["reid"]["similarity_threshold"],.8)
         self.assertEqual(len(frozen["target_scope"]),2)
         self.assertEqual(frozen["target_scope_mode"],"automatic_full_frame")
         self.assertEqual(j["model"]["target_scope_mode"],"automatic_full_frame")
