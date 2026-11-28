@@ -26,7 +26,7 @@ class Detection(Strict):
     iou:float=Field(gt=0,le=1)
     batch:int=Field(ge=1,le=64)
 class Classification(Strict):
-    model:Literal["resnet101"]
+    model:Literal["resnet101","mobilenet_v2"]
     weights:str
     image_size:int=Field(ge=64,le=2048)
     batch:int=Field(ge=1,le=64)
@@ -160,7 +160,7 @@ def metadata(jid):
             return dict(version=actual.get("pipeline_version"),revision=None,det_size=actual.get("det_size"),
                 cls_size=actual.get("cls_size"),reid_threshold=actual.get("min_similarity"),
                 bunch_context=actual.get("bunch_context"),confidence=actual.get("detector_config",{}).get("conf"),
-                detection_weights=actual.get("detector_weights"),classification_weights=actual.get("classifier_weights"),
+                detection_weights=actual.get("detector_weights"),classification_weights=actual.get("classifier_weights"),classification_model=actual.get("cls_model"),
                 resolved_device=actual.get("resolved_device"),origin="legacy_pipeline_settings")
     except (OSError,ValueError,KeyError,TypeError):
         return {"origin":"metadata_unavailable"}
@@ -173,7 +173,7 @@ def worker_arguments(profile,folder,jid,device):
     cfg=folder/"config.yaml"
     cfg.write_text(yaml.safe_dump(config),encoding="utf-8")
     args=["--video",str(folder/"input.mp4"),"--run-name",jid,"--config",str(cfg),"--device",device]
-    options={"det-weights":d["weights"],"cls-weights":c["weights"],"det-size":d["image_size"],"cls-size":c["image_size"],
+    options={"det-weights":d["weights"],"cls-weights":c["weights"],"cls-model":c["model"],"det-size":d["image_size"],"cls-size":c["image_size"],
         "detect-batch":d["batch"],"cls-batch":c["batch"],"min-similarity":r["similarity_threshold"],"min-crops":r["min_crops"],
         "class-threshold":r["class_threshold"],"context-weight":b["context_weight"],
         "min-blur":q["min_blur"],"min-mean":q["min_mean"],"max-mean":q["max_mean"],"max-clipped":q["max_clipped"],
@@ -181,11 +181,11 @@ def worker_arguments(profile,folder,jid,device):
         "smooth-iou":s["iou"],"interpolate-gap":s["interpolate_gap"]}
     for name,value in options.items():args.extend(["--"+name,str(value)])
     if p["pipeline"]["version"]=="V4":args.extend(["--stable-v4","--target-scope",str(folder/"model_profile.json")])
-    if p["pipeline"]["revision"] in ("v4-web-003","v4-web-004","v4-web-005","v4-web-006","v4-web-007","v4-web-008"):args.append("--strict-v4-filter")
-    if p["pipeline"]["revision"] in ("v4-web-005","v4-web-006","v4-web-007","v4-web-008"):args.append("--scene-reid")
+    if p["pipeline"]["revision"] in ("v4-web-003","v4-web-004","v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009"):args.append("--strict-v4-filter")
+    if p["pipeline"]["revision"] in ("v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009"):args.append("--scene-reid")
     if p["pipeline"]["revision"]=="v4-web-006":args.extend(["--deep-similarity","0.8"])
-    if p["pipeline"]["revision"] in ("v4-web-007","v4-web-008"):args.extend(["--deep-similarity","0.75"])
-    if p["pipeline"]["revision"]=="v4-web-008":args.append("--closeup-filter")
+    if p["pipeline"]["revision"] in ("v4-web-007","v4-web-008","v4-web-009"):args.extend(["--deep-similarity","0.75"])
+    if p["pipeline"]["revision"] in ("v4-web-008","v4-web-009"):args.append("--closeup-filter")
     if b["enabled"]:args.append("--bunch-context")
     if not q["enabled"]:args.append("--no-quality-filter")
     return args

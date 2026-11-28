@@ -1,18 +1,18 @@
 # Update revision when changing the experimental profile.
-# Model architecture must remain compatible with the V3 implementation.
+# New revision preserves old checkpoint paths for historical job profiles.
 pipeline:
   version: V4
-  revision: v4-web-008
+  revision: v4-web-009
 detection:
-  model: yolov8s
-  weights: models/detection/yolov8s_best.pt
+  model: yolov8s_refined
+  weights: models/detection/yolov8s_refined_best.pt
   image_size: 768
   confidence: 0.35
   iou: 0.40
   batch: 4
 classification:
-  model: resnet101
-  weights: models/classification/resnet101best.pth
+  model: mobilenet_v2
+  weights: models/classification/mobilenet_v2_best.pth
   image_size: 768
   batch: 1
 tracking:

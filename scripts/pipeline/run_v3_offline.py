@@ -444,7 +444,7 @@ def classify(run,index,args,device):
     from PIL import Image
     from src.coconut_cls.inference import CoconutClassifier
     classifier=CoconutClassifier(weights_path=str(path(args.cls_weights)),image_size=args.cls_size,
-                                  device="cuda:0" if device==0 else "cpu")
+                                  device="cuda:0" if device==0 else "cpu", model_name=args.cls_model)
     rows=[]
     embedding_rows=[]
     for start in range(0,len(index),args.cls_batch):
@@ -641,6 +641,7 @@ def arguments(argv=None):
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
     p.add_argument("--det-weights",default=None)
     p.add_argument("--cls-weights",default="models/classification/resnet101best.pth")
+    p.add_argument("--cls-model",choices=["resnet101","mobilenet_v2"],default="resnet101")
     p.add_argument("--det-precision",choices=["fp32","fp16"],default="fp32",help="YOLO inference only; FP16 requires CUDA")
     p.add_argument("--det-size",type=int,default=768)
     p.add_argument("--cls-size",type=int,default=224)
@@ -757,7 +758,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:

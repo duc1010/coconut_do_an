@@ -24,9 +24,11 @@ class CoconutClassifier:
         weights_path="models/classification/resnet101best.pth",
         image_size=224,
         device=None,
+        model_name="resnet101",
     ):
         self.class_names = CLASS_NAMES
         self.image_size = image_size
+        self.model_name = model_name
 
         self.device = torch.device(
             device
@@ -34,12 +36,14 @@ class CoconutClassifier:
             else ("cuda" if torch.cuda.is_available() else "cpu")
         )
 
-        self.model = build_model(
-            model_name="resnet101",
-            num_classes=len(self.class_names),
-            pretrained=False,
-            dropout=0.0,
-        )
+        if model_name == "mobilenet_v2":
+            from src.coconut_cls.mobile_baseline import MobilePaper
+            self.model = MobilePaper(len(self.class_names), pretrained=False)
+        elif model_name == "resnet101":
+            self.model = build_model(model_name=model_name, num_classes=len(self.class_names),
+                                     pretrained=False, dropout=0.0)
+        else:
+            raise ValueError(f"Unsupported classifier: {model_name}")
 
         checkpoint = torch.load(
             weights_path,
@@ -47,7 +51,7 @@ class CoconutClassifier:
             weights_only=True,
         )
 
-        state_dict, baseline = unpack_checkpoint(checkpoint, image_size, self.class_names)
+        state_dict, baseline = unpack_checkpoint(checkpoint, image_size, self.class_names, model_name)
         self.model.load_state_dict(state_dict, strict=True)
         del state_dict, checkpoint
 
@@ -64,7 +68,7 @@ class CoconutClassifier:
         else:
             self.transform = TransformFactory.eval(image_size)
 
-        print(f"ResNet101 loaded: {Path(weights_path).name}")
+        print(f"{model_name} loaded: {Path(weights_path).name}")
         print(f"Device: {self.device}")
         print(f"Image size: {self.image_size}")
         print(f"Classes: {self.class_names}")
@@ -86,7 +90,11 @@ class CoconutClassifier:
 
         if include_embedding:
             captured=[]
-            handle=self.model.avgpool.register_forward_hook(lambda module,inputs,output:captured.append(output.flatten(1)))
+            if self.model_name == "mobilenet_v2":
+                # Input to final classifier: 512-d penultimate trained representation.
+                handle=self.model.head[-1].register_forward_pre_hook(lambda module,inputs:captured.append(inputs[0].flatten(1)))
+            else:
+                handle=self.model.avgpool.register_forward_hook(lambda module,inputs,output:captured.append(output.flatten(1)))
             try:
                 logits=self.model(batch)
             finally:

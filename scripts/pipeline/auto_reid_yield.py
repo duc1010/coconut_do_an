@@ -269,7 +269,7 @@ def run_auto(args):
     yield_row = {
         'video_run': run.name,
         'status': 'AUTO_HEURISTIC_NOT_GT_VALIDATED',
-        'reid_similarity_method': 'HSV_edge_plus_ResNet_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation',
+        'reid_similarity_method': 'HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation',
         'reid_similarity_threshold': args.min_similarity,
         'local_track_ids_classified': len(preds),
         'global_ids_classified': len(groups),
@@ -305,7 +305,7 @@ def run_auto(args):
         'grouping': 'complete_link_with_motion_and_deep_gates' if spatial is not None else 'greedy_descending_complete_link_with_nonoverlap_and_class_guards',
         'manual_review_required': False,
         'source_files_modified': False,
-        'appearance_model': 'HSV_edge_plus_ResNet101_classifier_features' if spatial is not None else 'nonlearned_HSV_edge_features',
+        'appearance_model': 'HSV_edge_plus_'+getattr(args,'cls_model','resnet101')+'_classifier_features' if spatial is not None else 'nonlearned_HSV_edge_features',
         'limitations': [
             'Cosine descriptor similarity is NOT a probability of same physical fruit',
             'False merges and missed merges remain possible',
@@ -337,6 +337,7 @@ def main():
     p.add_argument('--max-embed-crops', type=int, default=8)
     p.add_argument('--allow-legacy-crops', action='store_true')
     p.add_argument('--stable-v4', action='store_true')
+    p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--scene-reid', action='store_true')
     p.add_argument('--deep-similarity', type=float, default=.82)
