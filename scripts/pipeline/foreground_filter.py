@@ -4,7 +4,7 @@ import math
 import cv2
 import numpy as np
 
-COLOR_FIELDS=("brown","green","outer_green","outer_earth","area_fraction","aspect","ground_like","artificial_color")
+COLOR_FIELDS=("brown","green","outer_green","outer_earth","area_fraction","aspect","ground_like","artificial_color","detector_short_edge","sharpness","foreground_anchor_edge")
 
 def _fractions(hsv,mask):
     h,s,v=cv2.split(hsv)
@@ -15,7 +15,7 @@ def _fractions(hsv,mask):
     return (float((brown&mask).sum()/n),float((green&mask).sum()/n),
             float(((brown|neutral)&mask).sum()/n))
 
-def box_evidence(image,rect):
+def box_evidence(image,rect,detector_size=768):
     """Measure real source pixels, before resize/padding or drawing boxes."""
     h,w=image.shape[:2]
     a,b,c,d=rect
@@ -24,7 +24,10 @@ def box_evidence(image,rect):
     bw,bh=x2-x1,y2-y1
     if bw<1 or bh<1:raise ValueError("Invalid evidence box")
     crop=image[y1:y2,x1:x2]
-    crop=cv2.resize(crop,(64,64),interpolation=cv2.INTER_AREA)
+    # Measure normalized crop detail before model resizing or letterbox padding.
+    crop=cv2.resize(crop,(64,64),interpolation=cv2.INTER_AREA if min(bw,bh)>=64 else cv2.INTER_LINEAR)
+    gray=cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
+    sharpness=float(cv2.Laplacian(gray,cv2.CV_64F)[8:56,8:56].var())
     yy,xx=np.ogrid[:64,:64]
     core=((xx-31.5)/27)**2+((yy-31.5)/27)**2<=1
     hsv=cv2.cvtColor(crop,cv2.COLOR_BGR2HSV)
@@ -46,7 +49,8 @@ def box_evidence(image,rect):
     ground=bool(mask.sum()>=500 and (y1+y2)/2>=.76*h and y2>=.86*h
                 and green<=.16 and og<=.10 and oe>=.62)
     return dict(brown=brown,green=green,outer_green=og,outer_earth=oe,
-                area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground,artificial_color=artificial_color)
+                area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground,artificial_color=artificial_color,
+                detector_short_edge=min(bw,bh)*float(detector_size)/max(w,h),sharpness=sharpness,foreground_anchor_edge=0.)
 
 def reject_detection(e,graphics=False):
     if graphics and e.get("artificial_color",0.)>=.30 and e["green"]<=.12:return "GRAPHIC_COLOR_DOMINANT"
@@ -95,3 +99,20 @@ def can_recover(rect,frame,anchors,motion):
             if score>=.50:matches.append((score,tid))
     matches.sort(reverse=True)
     return bool(matches and (len(matches)==1 or matches[0][0]-matches[1][0]>=.15))
+
+def foreground_anchor(evidence,confidence_threshold):
+    """Largest plausible high-confidence foreground proposal, in detector pixels."""
+    return max((e["detector_short_edge"] for e,conf in evidence
+                if conf>=max(.65,confidence_threshold) and e["green"]>=.25
+                and e["aspect"]<=2.2 and e["area_fraction"]<=.30
+                and e["detector_short_edge"]>=80
+                and not reject_detection(e,graphics=True)),default=0.)
+
+def reject_distant(e,anchor=0.):
+    """Conservative close-up mode: apparent scale and blur, not physical depth."""
+    short=e["detector_short_edge"]
+    if short<24:return "TOO_SMALL_AT_DETECTOR"
+    if anchor>=80 and short<=48 and short<=.25*anchor:
+        return "SMALL_RELATIVE_TO_FOREGROUND"
+    if short<=48 and e["sharpness"]<35:return "SMALL_BLURRY_OBJECT"
+    return ""

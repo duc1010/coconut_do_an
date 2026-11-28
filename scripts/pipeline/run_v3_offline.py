@@ -168,8 +168,9 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     v4=getattr(args,"stable_v4",False)
     strict=getattr(args,"strict_v4_filter",False)
     scene_reid=getattr(args,"scene_reid",False)
+    closeup_filter=getattr(args,"closeup_filter",False)
     if strict:
-        from scripts.pipeline.foreground_filter import box_evidence,reject_detection,summarize_tracks,can_recover,COLOR_FIELDS
+        from scripts.pipeline.foreground_filter import box_evidence,reject_detection,summarize_tracks,can_recover,COLOR_FIELDS,foreground_anchor,reject_distant
         evidence_by_track={}
         candidate_audit=[]
         accepted_rows=[]
@@ -225,13 +226,19 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                 eligible=[]
                 evidence_frame={}
                 reasons={}
+                anchor=0.
+                if strict:
+                    evidence_frame={rect:box_evidence(img,rect,int(cfg["imgsz"])) for rect,conf in candidates}
+                    if closeup_filter:
+                        anchor=foreground_anchor([(evidence_frame[rect],conf) for rect,conf in candidates if inside_scope(rect,region,w,h)],float(cfg["conf"]))
                 for rect,conf in candidates:
                     a,b,c,d=rect
                     reason="OUTSIDE_TARGET" if not inside_scope(rect,region,w,h) else "TINY_BOX" if min(c-a,d-b)<8 else ""
                     if strict:
-                        e=box_evidence(img,rect)
-                        evidence_frame[rect]=e
+                        e=evidence_frame[rect]
+                        e["foreground_anchor_edge"]=anchor
                         if not reason:reason=reject_detection(e,graphics=scene_reid)
+                        if not reason and closeup_filter:reason=reject_distant(e,anchor)
                         if not reason and conf<float(cfg["conf"]) and not can_recover(rect,int(r["frame"]),anchors,motion.records):
                             reason="LOW_CONF_NO_TRACK_SUPPORT"
                         if reason:reasons[(rect,conf)]=reason
@@ -279,7 +286,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     confidence_by_track[key]=best[1] if best[0]>=.3 else 0.
                     if strict:
                         if best[0]<.30:continue
-                        evidence_by_track[key]=box_evidence(img,rect)
+                        evidence_by_track[key]=box_evidence(img,rect,int(cfg["imgsz"]))
                         if best[1]>=float(cfg["conf"]):high_hits[tid]+=1
                         anchors[tid]=(int(r["frame"]),rect,high_hits[tid])
                 observation=dict(frame=r["frame"],time_seconds=r["time_seconds"],track_id=tid,
@@ -628,6 +635,7 @@ def arguments(argv=None):
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--scene-reid",action="store_true")
+    p.add_argument("--closeup-filter",action="store_true")
     p.add_argument("--target-scope",help="Job snapshot JSON with target_scope keyframes")
     p.add_argument("--run-name",required=True)
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
@@ -676,6 +684,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     args=arguments(argv)
+    if args.closeup_filter and not args.strict_v4_filter:raise ValueError("Close-up filtering requires foreground filtering")
     if args.scene_reid and not args.strict_v4_filter:raise ValueError("Scene Re-ID requires foreground filtering")
     if args.strict_v4_filter and not args.stable_v4:raise ValueError("Foreground filtering requires V4")
     if args.stable_v4:

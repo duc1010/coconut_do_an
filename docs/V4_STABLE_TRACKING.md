@@ -28,3 +28,7 @@ Both HSV/edge and ResNet101 deep cosine thresholds are .80 at operator request. 
 
 ## V4-web-007
 Both HSV/edge and deep cosine thresholds lowered to .75 at operator request. All scene, spatial, temporal, class and ambiguity guards remain active. Older revisions retain their previous thresholds. Compare missed merges and false merges against annotated identities before adoption.
+
+## V4-web-008: automatic close-up proposal gate
+
+Both Re-ID thresholds stay .75. Reject proposals before tracking if short edge at detector input resolution is <24 pixels, or <=48 pixels and <=25% of a plausible high-confidence foreground reference (short edge >=80), or <=48 pixels with normalized crop Laplacian variance <35. Original RGB/BGR crop only, no model padding. Audit records detector_short_edge, sharpness and foreground_anchor_edge. This favors close-up capture and can reject small real young fruits, especially wide-angle UAV footage; scale and focus are not depth or tree ownership. Prior revisions retain their filtering decisions. Raw rejected detections remain visible in diagnostic images, excluded from accepted proposals; no manual ROI. Evaluate on annotated on-tree and background fruit before use.

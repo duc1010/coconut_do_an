@@ -79,3 +79,53 @@ class ForegroundTests(unittest.TestCase):
             reasons=[r["decision"] for r in v3.read_csv(root/"tracking"/"foreground_detection_audit.csv")]
             self.assertEqual(reasons.count("BROWN_DOMINANT"),4)
             self.assertTrue(all(len(call.args[0])==1 for call in tracker.update.call_args_list))
+
+    def test_closeup_filter_scale_blur(self):
+        from scripts.pipeline.foreground_filter import foreground_anchor,reject_distant
+        base=dict(green=.6,brown=.02,aspect=1.2,area_fraction=.06,artificial_color=0.)
+        anchor=dict(base,detector_short_edge=150,sharpness=70)
+        far=dict(base,detector_short_edge=30,sharpness=70)
+        tiny=dict(base,detector_short_edge=19,sharpness=80)
+        blurry=dict(base,detector_short_edge=40,sharpness=10)
+        near=dict(base,detector_short_edge=65,sharpness=50)
+        self.assertEqual(foreground_anchor([(anchor,.9)],.35),150)
+        self.assertEqual(foreground_anchor([(anchor,.4)],.35),0)
+        self.assertEqual(reject_distant(tiny,150),"TOO_SMALL_AT_DETECTOR")
+        self.assertEqual(reject_distant(far,150),"SMALL_RELATIVE_TO_FOREGROUND")
+        self.assertEqual(reject_distant(blurry,0),"SMALL_BLURRY_OBJECT")
+        self.assertEqual(reject_distant(near,150),"")
+        self.assertEqual(reject_distant(far,0),"")
+    def test_closeup_pipeline_rejects_before_tracking(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from scripts.pipeline import run_v3_offline as v3
+        from web_backend.target_scope import full_frame_scope
+        class Scalar:
+            def __init__(self,v):self.v=v
+            def item(self):return self.v
+        class Coords:
+            def __init__(self,v):self.v=v
+            def cpu(self):return self
+            def numpy(self):return np.array(self.v)
+        def candidate(rect,confidence):
+            return SimpleNamespace(cls=Scalar(0),conf=Scalar(confidence),xyxy=[Coords(rect)])
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            img=np.full((768,432,3),(35,150,55),np.uint8)
+            frames=[]
+            for i in range(1,5):
+                v3.imwrite(root/f"{i}.jpg",img)
+                frames.append(dict(frame=i,time_seconds=i/30,image_path=f"{i}.jpg",accepted=True))
+            detector=Mock()
+            detector.predict.side_effect=lambda **kw:[SimpleNamespace(boxes=[candidate([20,50,170,200],.9),candidate([300,300,330,330],.8)]) for _ in kw["source"]]
+            tracker=Mock()
+            tracker.update.side_effect=[[dict(track_id=1,bbox=[20,50,170,200],predicted=False,missed_frames=0,confirmed=i>=3)] for i in range(1,5)]
+            args=SimpleNamespace(stable_v4=True,strict_v4_filter=True,scene_reid=True,closeup_filter=True,scope=full_frame_scope(),scope_mode="automatic_full_frame",detect_batch=2)
+            observed=v3.track_frames(root,frames,dict(width=432,height=768),detector,tracker,dict(imgsz=768,conf=.35,iou=.4,class_id=0),args,"cpu")
+            self.assertEqual([r["frame"] for r in observed],[1,2,3,4])
+            self.assertEqual(len(v3.read_csv(root/"tracking"/"accepted_detections.csv")),4)
+            reasons=[r["decision"] for r in v3.read_csv(root/"tracking"/"foreground_detection_audit.csv")]
+            self.assertEqual(reasons.count("SMALL_RELATIVE_TO_FOREGROUND"),4)
+            self.assertTrue(all(len(call.args[0])==1 for call in tracker.update.call_args_list))
