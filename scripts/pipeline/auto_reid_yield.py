@@ -176,7 +176,7 @@ def run_auto(args):
             vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
         deep={k:normalize(np.mean(v,axis=0)) for k,v in vectors.items() if len(v)>=3}
     dsu, pairs, totals, sim_matrix, ids = automatic_groups(
-        feats, observed, means, args.min_similarity,spatial,deep,args.deep_similarity)
+        feats, observed, means, args.min_similarity,spatial,deep,getattr(args,'deep_similarity',.82))
     # Tracklets with no usable appearance descriptor remain separate Global IDs.
     groups = [set(x) for x in dsu.member.values()]
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
@@ -297,7 +297,7 @@ def run_auto(args):
         'created_utc': datetime.now(timezone.utc).isoformat(),
         'source_run': str(run), 'output': str(out),
         'threshold': args.min_similarity,
-        'deep_similarity_threshold': args.deep_similarity if deep is not None else None,
+        'deep_similarity_threshold': getattr(args,'deep_similarity',.82) if deep is not None else None,
         'scene_revisit_enabled': revisit is not None,
         'scene_verified_pairs': sum(e['verified'] for e in revisit.audit.values()) if revisit is not None else 0,
         'all_high_similarity_pairs_evaluated': len(pairs),
