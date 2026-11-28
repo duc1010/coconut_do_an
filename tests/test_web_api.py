@@ -34,7 +34,7 @@ class WebTests(unittest.TestCase):
         from web_backend import model_profile as p
         profile=self.client.get("/api/model-profile").json()
         self.assertEqual(profile["profile"]["detection"]["image_size"],768)
-        self.assertEqual(profile["profile"]["classification"]["image_size"],224)
+        self.assertEqual(profile["profile"]["classification"]["image_size"],768)
         response=self.upload()
         self.assertEqual(response.status_code,202,response.text)
         j=response.json()
@@ -44,7 +44,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(frozen["profile_sha256"],p.digest(frozen["profile"]))
         args=p.worker_arguments(frozen["profile"],p.job_folder(j["id"]),j["id"],"cpu")
         self.assertEqual(args[args.index("--det-size")+1],"768")
-        self.assertEqual(args[args.index("--cls-size")+1],"224")
+        self.assertEqual(args[args.index("--cls-size")+1],"768")
         self.assertEqual(args[args.index("--context-weight")+1],"0.45")
         changed=p.load_profile()
         changed["detection"]["image_size"]=640

@@ -2,7 +2,7 @@
 # Model architecture must remain compatible with the V3 implementation.
 pipeline:
   version: V3
-  revision: v3-web-001
+  revision: v3-web-002
 detection:
   model: yolov8s
   weights: models/detection/yolov8s_best.pt
@@ -13,8 +13,8 @@ detection:
 classification:
   model: resnet101
   weights: models/classification/resnet101best.pth
-  image_size: 224
-  batch: 2
+  image_size: 768
+  batch: 1
 tracking:
   max_age: 30
   n_init: 3

@@ -2,6 +2,9 @@ from pathlib import Path
 
 import torch
 from PIL import Image
+from torchvision import transforms
+from src.coconut_cls.checkpoint_compat import unpack_checkpoint
+from src.coconut_cls.baseline_geometry import letterbox_image
 
 from src.coconut_cls.models.factory import build_model
 from src.coconut_cls.data.transforms import TransformFactory
@@ -38,18 +41,28 @@ class CoconutClassifier:
             dropout=0.0,
         )
 
-        state_dict = torch.load(
+        checkpoint = torch.load(
             weights_path,
             map_location="cpu",
             weights_only=True,
         )
 
+        state_dict, baseline = unpack_checkpoint(checkpoint, image_size, self.class_names)
         self.model.load_state_dict(state_dict, strict=True)
+        del state_dict, checkpoint
 
         self.model.to(self.device)
         self.model.eval()
 
-        self.transform = TransformFactory.eval(image_size)
+        # Match Baseline V1 training geometry; retain legacy raw-weight behavior.
+        if baseline:
+            self.transform = transforms.Compose([
+                transforms.Lambda(lambda im: letterbox_image(im, image_size)[0]),
+                transforms.ToTensor(),
+                transforms.Normalize(TransformFactory.MEAN, TransformFactory.STD),
+            ])
+        else:
+            self.transform = TransformFactory.eval(image_size)
 
         print(f"ResNet101 loaded: {Path(weights_path).name}")
         print(f"Device: {self.device}")
