@@ -25,3 +25,6 @@ Retains .80 HSV/edge and .82 deep gates and all overlap/class/ambiguity/group co
 
 ## V4-web-006
 Both HSV/edge and ResNet101 deep cosine thresholds are .80 at operator request. Scene revisit, graphic rejection and existing overlap/class/ambiguity guards remain active. Older revisions retain the .82 deep threshold. Lower thresholds can increase false merges; validate with labeled identities.
+
+## V4-web-007
+Both HSV/edge and deep cosine thresholds lowered to .75 at operator request. All scene, spatial, temporal, class and ambiguity guards remain active. Older revisions retain their previous thresholds. Compare missed merges and false merges against annotated identities before adoption.
