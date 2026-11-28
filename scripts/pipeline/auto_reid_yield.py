@@ -63,6 +63,19 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
                   if float(sims[i, j]) >= threshold - 1e-8]
     high_edges.sort(key=lambda x: (-x[0], x[1], x[2]))
     decisions, status_counts = [], Counter()
+    # Reject close competing candidates when both are temporally plausible,
+    # but overlap one another: cannot both be the same fruit.
+    plausible_edges={}
+    if spatial is not None and deep is not None:
+        for score,a,b in high_edges:
+            if overlap(spans[a],spans[b]) or strong_conflict(means,a,b):continue
+            i,j=sorted((a,b),key=lambda t:spans[t][0])
+            if i not in deep or j not in deep or float(deep[i]@deep[j])<.82 or not spatial(i,j):continue
+            plausible_edges.setdefault(a,[]).append((b,score))
+            plausible_edges.setdefault(b,[]).append((a,score))
+    def ambiguous(a,b,score):
+        return any(c!=b and overlap(spans[b],spans[c]) and s>=score-.025
+                   for c,s in plausible_edges.get(a,[]))
     for score, a, b in high_edges:
         pa, pb = dsu.find(a), dsu.find(b)
         if pa == pb:
@@ -80,6 +93,8 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
                 result = "BLOCKED_TEMPORAL_OVERLAP"
             elif incompatible_class:
                 result = "BLOCKED_CLASS_CONFLICT"
+            elif ambiguous(a,b,score) or ambiguous(b,a,score):
+                result = "BLOCKED_AMBIGUOUS_MATCH"
             elif spatial_conflict:
                 result = "BLOCKED_SPATIAL_MOTION"
             elif deep_conflict:
@@ -99,7 +114,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
             "first_frame_a": spans[a][0], "last_frame_a": spans[a][1],
             "first_frame_b": spans[b][0], "last_frame_b": spans[b][1],
             "crop_a": "", "crop_b": "", "decision": result,
-            "reason": "cosine_similarity_threshold_automatic_with_group_constraints",
+            "reason": "HSV_edge_deep_motion_and_ambiguity_guards" if spatial is not None else "cosine_similarity_threshold_automatic_with_group_constraints",
         })
     return dsu, decisions, status_counts, sims, ids
 

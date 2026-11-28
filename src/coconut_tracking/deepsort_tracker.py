@@ -18,7 +18,7 @@ class CoconutTracker:
             bgr=True,
         )
 
-    def update(self, detections, frame):
+    def update(self, detections, frame, camera_transform=None):
         """
         detections:
             [
@@ -28,6 +28,10 @@ class CoconutTracker:
 
         frame: Anh BGR tu OpenCV.
         """
+        if camera_transform is not None:
+            from scripts.pipeline.stable_tracking import compensate_kalman
+            for track in self.tracker.tracker.tracks:
+                track.mean,track.covariance=compensate_kalman(track.mean,track.covariance,camera_transform)
         tracks = self.tracker.update_tracks(
             detections,
             frame=frame,

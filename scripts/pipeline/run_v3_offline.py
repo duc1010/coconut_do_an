@@ -223,10 +223,11 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                 accepted=candidates
             for (a,b,c,d),conf in accepted:
                 detections.append(([a,b,c-a,d-b],conf,"coconut"))
-            state=f"detections={len(detections)}" if r["accepted"] else "FILTERED: "+r.get("reason","quality/stride")
+            state=(f"raw={len(candidates)} | accepted={len(detections)}" if v4 else f"detections={len(detections)}") if r["accepted"] else "FILTERED: "+r.get("reason","quality/stride")
             cv2.putText(det_view,f"Frame {r['frame']} | {state}",(10,25),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
             imwrite(det_images/f"frame_{r['frame']:08d}.jpg",det_view,95)
-            for track in tracker.update(detections,img):
+            active_tracks=tracker.update(detections,img,camera_transform=motion.last_affine) if v4 else tracker.update(detections,img)
+            for track in active_tracks:
                 # Do not count or crop Kalman-only predictions or rejected frames.
                 if not r["accepted"] or track["predicted"] or track["missed_frames"] != 0:
                     continue
@@ -239,6 +240,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     raise RuntimeError(f"Duplicate tracking observation: {key}")
                 seen.add(key)
                 if v4:
+                    if not inside_scope(rect,region,w,h):continue
                     matches=[(box_iou(rect,bx),cf) for bx,cf in accepted]
                     best=max(matches,default=(0.,0.))
                     confidence_by_track[key]=best[1] if best[0]>=.3 else 0.
@@ -415,7 +417,7 @@ def empty_result(out,run,frames,observed,args):
     write_json(out/"yield_summary.json",row)
 
 
-def render(run,frames,meta,overlay,out):
+def render(run,frames,meta,overlay,out,stable=False):
     """Save each final annotated frame and rebuild MP4 at nominal original FPS.
     Interpolated boxes are visibly distinguished and never count as observations.
     """
@@ -461,8 +463,15 @@ def render(run,frames,meta,overlay,out):
                     continue
                 a,b,c,d=map(int,rect)
                 interp=t["overlay_type"]=="INTERPOLATED"
-                color=(0,180,255) if interp or not confirmed else colors[label_class]
-                cv2.rectangle(img,(a,b),(c,d),color,2)
+                color=(0,180,255) if (interp and not stable) or not confirmed else colors[label_class]
+                if stable and interp:
+                    for x in range(a,c,12):
+                        cv2.line(img,(x,b),(min(c,x+6),b),color,2)
+                        cv2.line(img,(x,d),(min(c,x+6),d),color,2)
+                    for y in range(b,d,12):
+                        cv2.line(img,(a,y),(a,min(d,y+6)),color,2)
+                        cv2.line(img,(c,y),(c,min(d,y+6)),color,2)
+                else:cv2.rectangle(img,(a,b),(c,d),color,2)
                 identity=gid if gid else f"L{tid}"
                 label=f"{identity} {label_class if confirmed else 'uncertain'}"+(" [ctx]" if status=="CONFIRMED_CONTEXT" else "")+(" [interp]" if interp else "")
                 cv2.putText(img,label,(a,max(16,b-6)),cv2.FONT_HERSHEY_SIMPLEX,.5,color,2)
@@ -669,7 +678,7 @@ def main(argv=None):
             stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight))
         from scripts.pipeline.export_global_id_images import export_global_images
         stage("global_id_images",lambda:export_global_images(run))
-        stage("render_video",lambda:render(run,frames,meta,overlay,final))
+        stage("render_video",lambda:render(run,frames,meta,overlay,final,stable=args.stable_v4))
         times["total"]=round(time.perf_counter()-started,3)
         report(final,meta,times,observed,overlay,index)
         write_json(run/"run_status.json",{"status":"COMPLETED","stage_seconds":times})

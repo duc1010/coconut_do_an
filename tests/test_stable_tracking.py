@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from scripts.pipeline.stable_tracking import deduplicate,endpoint_ok,stable_overlay
+from scripts.pipeline.stable_tracking import deduplicate,endpoint_ok,stable_overlay,compensate_kalman
 from web_backend.target_scope import validate_scope,region_at,inside_scope
 from scripts.pipeline.auto_reid_yield import automatic_groups
 
@@ -27,6 +27,20 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(sum(r["predicted"] for r in result),3)
         m[5]["segment"]=1
         self.assertEqual(len(stable_overlay([a,b],m,8,.55,{1:"G1",2:"G1"})),2)
+    def test_kalman_camera_compensation(self):
+        mu=np.array([10.,20.,1.,30.,2.,3.,0.,0.])
+        cov=np.eye(8)
+        m=np.array([[1,0,8],[0,1,-5],[0,0,1]])
+        new,c=compensate_kalman(mu,cov,m)
+        np.testing.assert_allclose(new,[18,15,1,30,2,3,0,0])
+        self.assertTrue(np.all(np.linalg.eigvalsh(c)>0))
+    def test_ambiguous_reid(self):
+        f={i:np.array([1.,0.]) for i in (1,2,3)}
+        obs={1:{1,2},2:{4,5},3:{4,5}}
+        means={i:np.array([.01,.98,.01]) for i in f}
+        d,p,*_=automatic_groups(f,obs,means,.9,lambda i,j:True,f)
+        self.assertEqual(len(d.member),3)
+        self.assertIn("BLOCKED_AMBIGUOUS_MATCH",[x["decision"] for x in p])
     def test_reid_gates(self):
         f={1:np.array([1.,0.]),2:np.array([1.,0.])}
         obs={1:{1,2},2:{4,5}}

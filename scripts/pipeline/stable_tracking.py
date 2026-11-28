@@ -27,10 +27,12 @@ class CameraMotion:
         self.cumulative=np.eye(3)
         self.segment=0
         self.records={}
+        self.last_affine=None
     def add(self,frame,img):
         h,w=img.shape[:2]
         factor=min(1.,640/max(h,w))
         gray=cv2.resize(cv2.cvtColor(img,cv2.COLOR_BGR2GRAY),(max(1,round(w*factor)),max(1,round(h*factor))),interpolation=cv2.INTER_AREA)
+        self.last_affine=None
         if self.prev is not None:
             m=None
             try:
@@ -43,7 +45,7 @@ class CameraMotion:
                             good=(ok.ravel()>0)&(ok2.ravel()>0)&(np.linalg.norm((pts-back).reshape(-1,2),axis=1)<1.5)
                             if good.sum()>=12:
                                 affine,mask=cv2.estimateAffinePartial2D(pts[good],nxt[good],method=cv2.RANSAC,ransacReprojThreshold=2.5)
-                                if affine is not None and mask is not None and mask.mean()>=.60:
+                                if affine is not None and np.isfinite(affine).all() and mask is not None and mask.mean()>=.60:
                                     scale=np.linalg.norm(affine[:,0])
                                     if .85<=scale<=1.18 and np.linalg.norm(affine[:,2])<.22*max(gray.shape):
                                         m=np.eye(3);m[:2]=affine;m[:2,2]/=factor
@@ -53,6 +55,7 @@ class CameraMotion:
                 self.segment+=1;self.cumulative=np.eye(3)
             else:
                 self.cumulative=m@self.cumulative
+                self.last_affine=m
         self.records[int(frame)]={"segment":self.segment,"matrix":self.cumulative.tolist()}
         self.prev=gray
 
@@ -118,3 +121,25 @@ def filter_tracks(rows,confidence):
         audit.append(dict(track_id=tid,observations=len(rs),mean_detection_confidence=mean,decision="KEEP" if ok else "REJECT_SHORT_WEAK"))
         if ok:kept.extend(rs)
     return sorted(kept,key=lambda r:(int(r["frame"]),int(r["track_id"]))),audit
+
+def compensate_kalman(mean,covariance,matrix):
+    """Transform xyah position/velocity and uncertainty to the current camera frame.
+
+    Restrict online compensation to near-similarity, small-angle transforms.
+    Offline geometry remains available for larger reliable transforms.
+    """
+    a=np.asarray(matrix,dtype=float)
+    linear=a[:2,:2]
+    scale=float(np.linalg.norm(linear[:,0]))
+    angle=math.atan2(linear[1,0],linear[0,0])
+    if not np.isfinite(a).all() or not .90<=scale<=1.12 or abs(angle)>.14:
+        return mean,covariance
+    mu=np.asarray(mean).copy()
+    if mu.shape!=(8,) or np.asarray(covariance).shape!=(8,8):return mean,covariance
+    j=np.eye(8);j[:2,:2]=linear;j[4:6,4:6]=linear;j[3,3]=scale;j[7,7]=scale
+    mu=j@mu
+    mu[:2]+=a[:2,2]
+    cov=j@covariance@j.T
+    # Inflate position uncertainty slightly because global camera motion is approximate.
+    cov[:2,:2]+=np.eye(2)*4.
+    return mu,(cov+cov.T)*.5
