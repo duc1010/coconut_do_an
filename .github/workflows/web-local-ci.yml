@@ -30,5 +30,10 @@ jobs:
         working-directory: fontend/coconut-frontend
       - run: npm run build
         working-directory: fontend/coconut-frontend
-      - run: docker compose -f compose.yaml -f compose.gpu.yaml config -q
+      - run: docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml config -q
       - run: docker compose build backend frontend
+      - name: Validate registry override
+        env:
+          COCONUT_IMAGE_PREFIX: ghcr.io/example/coconut
+          COCONUT_RELEASE_SHA: test
+        run: docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml -f compose.registry.yaml config -q

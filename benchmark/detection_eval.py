@@ -60,6 +60,8 @@ def main():
     if not gt:p.error("No labeled frames")
     with open(a.runs,encoding="utf-8-sig",newline="") as f:runs=list(csv.DictReader(f))
     if not runs:p.error("No completed runs")
+    environment=json.loads(Path(a.runs).with_name('environment.json').read_text(encoding='utf-8'))
+    confidence=float(environment['profile']['detection']['confidence'])
     output=[]
     for r in runs:
         if r["video"] not in gt:raise ValueError("Missing frame GT: "+r["video"])
@@ -70,12 +72,12 @@ def main():
         with path.open(encoding="utf-8-sig",newline="") as f:
             for d in csv.DictReader(f):
                 n=int(d["frame"])
-                if n in frames:pred[n].append((float(d["confidence"]),box(d)))
+                if n in frames and float(d["confidence"])>=confidence:pred[n].append((float(d["confidence"]),box(d)))
         tp=fp=fn=0
         for n,boxes in frames.items():
             t,p_,f_=match([b for b in boxes if b is not None],pred[n],a.iou)
             tp+=t;fp+=p_;fn+=f_
-        output.append(dict(run=r["run"],video=r["video"],precision_mode=r["precision"],labeled_frames=len(frames),iou=a.iou,**metrics(tp,fp,fn)))
+        output.append(dict(run=r["run"],video=r["video"],precision_mode=r["precision"],labeled_frames=len(frames),iou=a.iou,confidence=confidence,**metrics(tp,fp,fn)))
     dest=Path(a.runs).with_name("detection_f1.csv")
     with dest.open("w",encoding="utf-8",newline="") as f:
         w=csv.DictWriter(f,fieldnames=list(output[0]));w.writeheader();w.writerows(output)

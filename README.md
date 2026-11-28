@@ -8,9 +8,9 @@ Install AI dependencies according to requirements.txt in a compatible CUDA/Pytho
 ## Containers
 With Docker and NVIDIA GPU support, model files available, and local secrets configured, run:
 ```powershell
-docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml up -d --build
 ```
-See [deployment guide](WEB_LOCAL_DEPLOYMENT.md) for details. Only local trusted scope; SQLite native and PostgreSQL Docker are separate databases. Do not delete outputs or volumes.
+See [deployment guide](WEB_LOCAL_DEPLOYMENT.md), [lightweight GPU guide](docs/DOCKER_LIGHTWEIGHT.md) and [Task 3 runbook](docs/TASK3_RUNBOOK_V4.md) for details. Only local trusted scope; SQLite native and PostgreSQL Docker are separate databases. Do not delete outputs or volumes.
 
 ## Reproducibility
 configs/pipeline/web_model.yaml freezes web parameters per submitted job. Retain versioned checkpoints, independent ground truth, processed datasets and hashes. Benchmark and testing commands: [Task 3 evidence register](docs/TASK3_EVIDENCE.md). Artifact URLs must be supplied by project owners. All predictions are estimates; not validated biological yield.

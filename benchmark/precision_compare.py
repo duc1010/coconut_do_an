@@ -16,7 +16,7 @@ import psutil
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from web_backend.model_profile import load_profile, worker_arguments, fingerprint, digest
+from web_backend.model_profile import load_profile, worker_arguments, fingerprint, digest, snapshot, write_json_atomic
 from web_backend.resources import sample
 
 def sha(p):
@@ -27,6 +27,7 @@ def main():
     p.add_argument("--video",nargs="+",required=True)
     p.add_argument("--repeats",type=int,default=3)
     p.add_argument("--out",default="outputs/benchmark/precision")
+    p.add_argument("--compact",action="store_true",help="After each successful new benchmark run, keep CSV/JSON/logs and remove only its generated image/video files")
     p.add_argument("--ground-truth",help="CSV: video,mature,young,flower (unique visible IDs; video basename)")
     a=p.parse_args()
     if a.repeats<1:p.error("repeats must be positive")
@@ -60,6 +61,7 @@ def main():
             for precision in (("fp32","fp16") if rep%2==0 else ("fp16","fp32")):
                 jid=f"bench_{tag}_{vi}_{rep}_{precision}"
                 with tempfile.TemporaryDirectory() as tmp:
+                    write_json_atomic(Path(tmp)/"model_profile.json",snapshot(profile,origin="precision_benchmark"))
                     args=worker_arguments(profile,Path(tmp),jid,"cuda")
                     args[args.index("--video")+1]=str(video)
                     cmd=[sys.executable,"-u","-m","scripts.pipeline.run_v3_offline",*args,"--det-precision",precision]
@@ -93,6 +95,11 @@ def main():
                 rows.append(row)
                 with (out/"runs.csv").open("w",newline="",encoding="utf-8") as f:
                     w=csv.DictWriter(f,fieldnames=list(row));w.writeheader();w.writerows(rows)
+                if a.compact:
+                    # Only newly created bench output, never ordinary web jobs or source videos.
+                    for f in final.parent.rglob('*'):
+                        if f.is_file() and not f.is_symlink() and f.suffix.lower() in ('.jpg','.jpeg','.png','.mp4','.avi'):
+                            f.unlink()
                 print(row,flush=True)
     summary=[]
     for precision in ("fp32","fp16"):

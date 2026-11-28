@@ -1,0 +1,8 @@
+# Optional deployment override. Set COCONUT_IMAGE_PREFIX and COCONUT_RELEASE_SHA.
+services:
+  backend:
+    image: ${COCONUT_IMAGE_PREFIX:?Set registry image prefix}-backend:${COCONUT_RELEASE_SHA:?Set commit SHA}
+  worker:
+    image: ${COCONUT_IMAGE_PREFIX:?Set registry image prefix}-worker:${COCONUT_RELEASE_SHA:?Set commit SHA}
+  frontend:
+    image: ${COCONUT_IMAGE_PREFIX:?Set registry image prefix}-frontend:${COCONUT_RELEASE_SHA:?Set commit SHA}
