@@ -5,8 +5,28 @@ The selected detection model is YOLOv8s Refined, from `improved_v2_v4_30-001.zip
 
 Six local Docker services: React frontend, FastAPI backend, PostgreSQL, CUDA AI worker, Prometheus and Grafana. Recorded MP4 → frame extraction → YOLOv8s Refined detection → DeepSORT and motion/foreground checks → bbox smoothing → crop selection → MobileNetV2 classification → track voting → global Re-ID → inventory and annotated video. The MobileNetV2 training architecture uses adaptive max pooling and a 1280→256→512→3 head. The current Re-ID uses normalized 512-dimensional classifier features, HSV/edge similarity and spatial/temporal/scene checks. Default detector confidence 0.35, IoU 0.40, detector batch 4, classifier batch 1, Re-ID appearance/deep thresholds 0.75, interpolation gap 10 frames. Thresholds are experimental, not calibrated identity probabilities. Bunch context is disabled by default. The system estimates visible objects, not validated biological yield.
 
-## Final-model quantitative evaluation
-Pending new measurements on the exact selected checkpoints. Do not reuse any timing, memory, count, accuracy or precision-comparison values from a different model configuration. Report model-selection results from the original six-model evaluation only with verified metric definitions, dataset splits and checkpoints. The current screenshots establish qualitative operation, not accuracy or speedup.
+## Final-model quantitative evaluation — detector precision benchmark
+Operator-provided terminal output, six successful runs of the selected profile v4-web-009 on test3.mp4 (216 frames). Native Windows Python environment, NVIDIA RTX 3050 Ti Laptop GPU (4 GB). Three repeats per detector precision in alternating order; classifier and tracker precision unchanged. Docker AI worker stopped during the test and restarted afterwards. Evidence: outputs/benchmark/precision/20261128_185829_908871 (runs.csv, summary.csv, environment.json, logs). Verify checkpoint and video hashes from environment.json before submission; raw local files have not been independently inspected.
+
+| Repeat | FP32 pipeline (s) | FP16 pipeline (s) |
+|---|---:|---:|
+| 1 | 47.416 | 43.214 |
+| 2 | 43.670 | 42.952 |
+| 3 | 43.313 | 42.779 |
+
+| Mean metric | FP32 | FP16 | Change vs FP32 |
+|---|---:|---:|---:|
+| Pipeline duration (s) | 44.80 | 42.98 | -4.06% |
+| Wall time (s) | 49.50 | 46.35 | -6.37% |
+| Pipeline FPS (mean of run FPS) | 4.830 | 5.025 | +4.06% |
+| Detection and tracking (s) | 17.97 | 16.94 | -5.70% |
+| Classification (s) | 10.25 | 9.95 | -2.93% |
+| Peak sampled process-tree RSS (MiB) | 1639.98 | 1670.09 | +1.84% |
+| Peak sampled device-wide VRAM (MiB) | 644 | 678 | +5.28% |
+
+All six runs predicted 4 mature fruits, 3 young fruits, 0 flower structures and 1 uncertain ID. Count MAE unavailable because no independent ground truth was supplied. Identical aggregate counts do not establish identical identities, boxes or accuracy. FP16 improved measured average speed modestly while sampled memory increased; classification was not converted to FP16. VRAM includes other device allocations; it is not exact model tensor memory. One clip and three repeats per mode do not establish general performance. Retain FP32 as the deployed default pending broader accuracy validation; FP16 is an evaluated optional optimization, not a deployed change. No new model training required.
+
+Model selection evidence from the six-model evaluation, independent detection/classification accuracy, Re-ID accuracy and count MAE remain pending. Do not reuse values from a different model configuration.
 
 ## Limitations — occlusion-induced track fragmentation
 Operator-supplied screenshots show a partially visible coconut at frame 219 (Global ID G00004), no detector proposals at frame 271 (raw=0, accepted=0), and a visually similar reappearing fruit assigned G00005 in a later screenshot. The operator identifies these as the same physical fruit; the still images alone cannot independently establish identity or the exact rejected association gate. The failure is consistent with detection loss during occlusion followed by track fragmentation and unsuccessful global identity recovery. Fronds and petioles obstruct the object, reducing appearance evidence. Long gaps and viewpoint changes can defeat motion and appearance matching. Global Re-ID can compare non-overlapping tracklets; simultaneous visibility is not required, and co-visible distinct objects should not be merged. Failure to reconnect creates a risk of duplicate counting and yield overestimation. Do not render a fictitious box indefinitely when fully hidden.
