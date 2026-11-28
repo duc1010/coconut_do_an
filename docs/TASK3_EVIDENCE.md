@@ -30,7 +30,7 @@ Stop other GPU jobs first. Run from repo root:
 ```powershell
 .\.venv\Scripts\python.exe benchmark/precision_compare.py --video data/videos/test3.mp4 --repeats 3
 ```
-Same input/profile/checkpoint hashes, FP32 vs FP16 detector only; tracker/classifier unchanged. Output under outputs/benchmark/precision/<timestamp>. Each run also writes pipeline artifacts (large disk usage). Use --compact to retain CSV/JSON/logs while removing generated benchmark media only. Use independently labeled video count CSV with --ground-truth. Count MAE is not detection accuracy/F1; report independently measured detection and classification metrics. No measured speedup claimed. No automated change to Web default precision.
+Same input/profile/checkpoint hashes, FP32 vs FP16 detector only; tracker/classifier unchanged. Output under outputs/benchmark/precision/<timestamp>. Each run also writes pipeline artifacts (large disk usage). Use --compact to retain CSV/JSON/logs while removing generated benchmark media only. Use independently labeled video count CSV with --ground-truth. Count MAE is not detection accuracy/F1; report independently measured detection and classification metrics. Measured native trials are summarized in [REVIEW3_MEASURED_RESULTS.md](REVIEW3_MEASURED_RESULTS.md); no general speedup claimed. No automated change to Web default precision.
 
 ## Load testing
 ```powershell
@@ -48,4 +48,4 @@ Upload recorded MP4, show queued status, completed annotated video (or precomput
 ## Ground-truth detection F1
 Copy benchmark/ground_truth_frames_template.csv and independently label all coconut objects on selected frames, one row per box in original pixel coordinates (1-based frame). For a fully labeled frame with no objects, include one row with four empty coordinates. Then run python benchmark/detection_eval.py --runs <precision runs.csv> --gt <labeled frames.csv>. It writes detection_f1.csv and prints pooled precision/recall/F1 at IoU 0.5, using detector predictions at the same configured confidence. It does not calculate mAP, classification F1, or Re-ID accuracy. Do not use uncorrected model output as ground truth.
 
-V4 Task 3 procedure: [TASK3_RUNBOOK_V4.md](TASK3_RUNBOOK_V4.md). No actual registry/CD, final benchmark or UAT completion is claimed.
+V4 Task 3 procedure: [TASK3_RUNBOOK_V4.md](TASK3_RUNBOOK_V4.md). Measured results and deferred GHCR/CD status: [REVIEW3_MEASURED_RESULTS.md](REVIEW3_MEASURED_RESULTS.md). Final accuracy benchmark and UAT remain pending.
