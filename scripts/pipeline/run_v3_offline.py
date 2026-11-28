@@ -306,8 +306,11 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         observed,audit=filter_tracks(observed,confidence_by_track)
         if strict:
             color_audit=summarize_tracks(observed,evidence_by_track)
+            for tid,entry in color_audit.items():
+                entry["high_confidence_hits"]=high_hits[tid]
+                if high_hits[tid]<3 and entry["decision"]=="KEEP":entry["decision"]="REJECT_INSUFFICIENT_STRONG_HITS"
             observed=[r for r in observed if color_audit[int(r["track_id"])]["decision"]=="KEEP"]
-            write_csv(directory/"foreground_track_filter.csv",["track_id","observations","median_brown","median_green","brown_vote_fraction","ground_like_fraction","decision"],list(color_audit.values()))
+            write_csv(directory/"foreground_track_filter.csv",["track_id","observations","high_confidence_hits","median_brown","median_green","brown_vote_fraction","ground_like_fraction","decision"],list(color_audit.values()))
             fields=["frame","confidence","decision",*BOX,*COLOR_FIELDS]
             write_csv(directory/"foreground_detection_audit.csv",fields,candidate_audit)
             write_csv(directory/"accepted_detections.csv",fields,accepted_rows)

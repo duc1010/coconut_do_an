@@ -42,3 +42,40 @@ class ForegroundTests(unittest.TestCase):
         self.assertFalse(can_recover([11,10,31,30],5,a,m))
         self.assertFalse(can_recover([11,10,31,30],2,{1:(1,[10,10,30,30],1)},m))
         self.assertFalse(can_recover([11,10,31,30],2,{**a,2:(1,[10,10,30,30],3)},m))
+
+    def test_pipeline_filters_and_backfills_tentative(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from scripts.pipeline import run_v3_offline as v3
+        from web_backend.target_scope import full_frame_scope
+        class Scalar:
+            def __init__(self,v):self.v=v
+            def item(self):return self.v
+        class Coords:
+            def __init__(self,v):self.v=v
+            def cpu(self):return self
+            def numpy(self):return np.array(self.v)
+        def candidate(rect,confidence):
+            return SimpleNamespace(cls=Scalar(0),conf=Scalar(confidence),xyxy=[Coords(rect)])
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            img=image(55,180,150)
+            img[:,60:]=image(15,180,140)[:,60:]
+            frames=[]
+            for i in range(1,5):
+                v3.imwrite(root/f"{i}.jpg",img)
+                frames.append(dict(frame=i,time_seconds=i/30,image_path=f"{i}.jpg",accepted=True))
+            detector=Mock()
+            detector.predict.side_effect=lambda **kw:[SimpleNamespace(boxes=[candidate([10,10,35,35],.8),candidate([65,10,90,35],.9)]) for _ in kw["source"]]
+            tracker=Mock()
+            tracker.update.side_effect=[[dict(track_id=1,bbox=[10,10,35,35],predicted=False,missed_frames=0,confirmed=i>=3)] for i in range(1,5)]
+            args=SimpleNamespace(stable_v4=True,strict_v4_filter=True,scope=full_frame_scope(),scope_mode="automatic_full_frame",detect_batch=2)
+            observed=v3.track_frames(root,frames,dict(width=100,height=100),detector,tracker,dict(imgsz=768,conf=.35,iou=.4,class_id=0),args,"cpu")
+            self.assertEqual([r["frame"] for r in observed],[1,2,3,4])
+            self.assertEqual(len(v3.read_csv(root/"tracking"/"accepted_detections.csv")),4)
+            self.assertEqual(len(v3.read_csv(root/"tracking"/"detections.csv")),8)
+            reasons=[r["decision"] for r in v3.read_csv(root/"tracking"/"foreground_detection_audit.csv")]
+            self.assertEqual(reasons.count("BROWN_DOMINANT"),4)
+            self.assertTrue(all(len(call.args[0])==1 for call in tracker.update.call_args_list))
