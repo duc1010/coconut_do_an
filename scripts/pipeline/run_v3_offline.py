@@ -167,6 +167,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     observed = []
     v4=getattr(args,"stable_v4",False)
     strict=getattr(args,"strict_v4_filter",False)
+    scene_reid=getattr(args,"scene_reid",False)
     if strict:
         from scripts.pipeline.foreground_filter import box_evidence,reject_detection,summarize_tracks,can_recover,COLOR_FIELDS
         evidence_by_track={}
@@ -230,7 +231,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     if strict:
                         e=box_evidence(img,rect)
                         evidence_frame[rect]=e
-                        if not reason:reason=reject_detection(e)
+                        if not reason:reason=reject_detection(e,graphics=scene_reid)
                         if not reason and conf<float(cfg["conf"]) and not can_recover(rect,int(r["frame"]),anchors,motion.records):
                             reason="LOW_CONF_NO_TRACK_SUPPORT"
                         if reason:reasons[(rect,conf)]=reason
@@ -626,6 +627,7 @@ def arguments(argv=None):
     p.add_argument("--video",required=True)
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--strict-v4-filter",action="store_true")
+    p.add_argument("--scene-reid",action="store_true")
     p.add_argument("--target-scope",help="Job snapshot JSON with target_scope keyframes")
     p.add_argument("--run-name",required=True)
     p.add_argument("--config",default="configs/tracking/deepsort.yaml")
@@ -673,6 +675,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     args=arguments(argv)
+    if args.scene_reid and not args.strict_v4_filter:raise ValueError("Scene Re-ID requires foreground filtering")
     if args.strict_v4_filter and not args.stable_v4:raise ValueError("Foreground filtering requires V4")
     if args.stable_v4:
         from web_backend.target_scope import validate_scope,full_frame_scope
@@ -744,7 +747,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else [])))
+                "--class-threshold",args.class_threshold,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:

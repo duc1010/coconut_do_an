@@ -4,7 +4,7 @@ import math
 import cv2
 import numpy as np
 
-COLOR_FIELDS=("brown","green","outer_green","outer_earth","area_fraction","aspect","ground_like")
+COLOR_FIELDS=("brown","green","outer_green","outer_earth","area_fraction","aspect","ground_like","artificial_color")
 
 def _fractions(hsv,mask):
     h,s,v=cv2.split(hsv)
@@ -27,7 +27,11 @@ def box_evidence(image,rect):
     crop=cv2.resize(crop,(64,64),interpolation=cv2.INTER_AREA)
     yy,xx=np.ogrid[:64,:64]
     core=((xx-31.5)/27)**2+((yy-31.5)/27)**2<=1
-    brown,green,_=_fractions(cv2.cvtColor(crop,cv2.COLOR_BGR2HSV),core)
+    hsv=cv2.cvtColor(crop,cv2.COLOR_BGR2HSV)
+    brown,green,_=_fractions(hsv,core)
+    ch,cs,cv=cv2.split(hsv)
+    artificial=(((ch>=105)&(ch<=175))|((ch<=3)|(ch>=176)))&(cs>=100)&(cv>=70)
+    artificial_color=float((artificial&core).sum()/max(1,core.sum()))
     # Ring around the box, excluding the object. Never treat padding as image.
     mx,my=max(1,round(bw*.45)),max(1,round(bh*.45))
     l,t,r,bot=max(0,x1-mx),max(0,y1-my),min(w,x2+mx),min(h,y2+my)
@@ -42,9 +46,10 @@ def box_evidence(image,rect):
     ground=bool(mask.sum()>=500 and (y1+y2)/2>=.76*h and y2>=.86*h
                 and green<=.16 and og<=.10 and oe>=.62)
     return dict(brown=brown,green=green,outer_green=og,outer_earth=oe,
-                area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground)
+                area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground,artificial_color=artificial_color)
 
-def reject_detection(e):
+def reject_detection(e,graphics=False):
+    if graphics and e.get("artificial_color",0.)>=.30 and e["green"]<=.12:return "GRAPHIC_COLOR_DOMINANT"
     if e["brown"]>=.65 and e["green"]<=.12:return "BROWN_DOMINANT"
     if e["aspect"]>5.0:return "EXTREME_ASPECT"
     if e["area_fraction"]>.78 or (e["area_fraction"]>.42 and e["green"]<.25):

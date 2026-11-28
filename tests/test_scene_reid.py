@@ -1,0 +1,31 @@
+import unittest
+import numpy as np
+import cv2
+from scripts.pipeline.scene_reid import verify_geometry
+from scripts.pipeline.foreground_filter import box_evidence,reject_detection
+from scripts.pipeline.auto_reid_yield import automatic_groups
+
+class SceneTests(unittest.TestCase):
+    def test_position_and_local_support(self):
+        a=[40,40,60,60];b=[50,45,70,65]
+        x=np.array([[i,j] for i in range(15,100,10) for j in range(15,100,10)],dtype=np.float32)
+        y=x+[10,5]
+        m=np.array([[1.,0,10],[0,1.,5],[0,0,1.]])
+        self.assertTrue(verify_geometry(a,b,m,x,y))
+        self.assertFalse(verify_geometry(a,[75,45,95,65],m,x,y))
+        self.assertFalse(verify_geometry(a,b,m,x[:10],y[:10]))
+    def test_magenta_logo(self):
+        im=np.full((100,100,3),(140,30,210),np.uint8)
+        cv2.circle(im,(50,50),20,(245,245,245),8)
+        e=box_evidence(im,[10,10,90,90])
+        self.assertEqual(reject_detection(e,graphics=True),"GRAPHIC_COLOR_DOMINANT")
+        im[:]=(35,150,55)
+        self.assertEqual(reject_detection(box_evidence(im,[10,10,90,90]),graphics=True),"")
+    def test_co_visibility_still_blocks(self):
+        f={1:np.array([1.,0.]),2:np.array([1.,0.])}
+        means={i:np.array([.01,.98,.01]) for i in f}
+        d,p,*_=automatic_groups(f,{1:{1,2},2:{2,3}},means,.8,lambda i,j:True,f)
+        self.assertEqual(len(d.member),2)
+        self.assertEqual(p[0]["decision"],"BLOCKED_TEMPORAL_OVERLAP")
+        d,p,*_=automatic_groups(f,{1:{1,2},2:{200,201}},means,.8,lambda i,j:True,f)
+        self.assertEqual(len(d.member),1)

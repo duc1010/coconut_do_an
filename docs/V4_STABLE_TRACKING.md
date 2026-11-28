@@ -18,3 +18,7 @@ Detection confidence slider is the normal threshold; proposals down to .20 are a
 ## V4-web-004: Re-ID threshold experiment
 
 Global HSV/edge cosine threshold lowered from .92 to .80 at operator request. ResNet101 feature gate (.82), spatial/temporal gates, class conflict checks, ambiguity checks and foreground rejection remain unchanged. This can increase recall of repeated identities but may increase false merges; validate on labeled identity pairs before adoption. Previous job snapshots retain their thresholds.
+
+## V4-web-005: scene revisit and graphic rejection
+
+Retains .80 HSV/edge and .82 deep gates and all overlap/class/ambiguity/group constraints. If adjacent-motion verification fails, a scene revisit can be verified by mutual ORB matches, RANSAC homography, local landmarks and projected fruit-box overlap >= .65 in at least two distinct pairs of source frames. Scene evidence can bypass the 45-frame adjacent motion gate but cannot bypass co-visibility or class conflicts. No appearance-only merge. Pair audit JSON records verified and failed attempts. Saturated red/purple/blue graphic-dominant boxes with little green are rejected before tracking and classification; not a general background classifier. May reject real unusual colors and miss neutral or green graphics. Validate with replay/cut video and labeled identities. No retraining. No automatic tree ownership.

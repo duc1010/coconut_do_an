@@ -157,6 +157,7 @@ def run_auto(args):
     feats, reps, quality = track_features(preds, args.max_embed_crops)
     means = class_means(preds)
     spatial=deep=None
+    revisit=None
     if getattr(args,"stable_v4",False):
         from collections import defaultdict
         from scripts.pipeline.stable_tracking import endpoint_ok
@@ -166,7 +167,10 @@ def run_auto(args):
             tracks[int(row["track_id"])].append(row)
         for seq in tracks.values():seq.sort(key=lambda r:int(r["frame"]))
         motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
-        spatial=lambda i,j:endpoint_ok(tracks[i][-1],tracks[j][0],motion,45)
+        if getattr(args,"scene_reid",False):
+            from .scene_reid import SceneRevisit
+            revisit=SceneRevisit(run,tracks,preds)
+        spatial=lambda i,j:endpoint_ok(tracks[i][-1],tracks[j][0],motion,45) or (revisit is not None and revisit(i,j))
         vectors=defaultdict(list)
         for row in json.loads((run/"deep_embeddings.json").read_text()):
             vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
@@ -178,6 +182,8 @@ def run_auto(args):
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
     groups.sort(key=lambda members: min(members))
     validate_output_dir(out)
+    if revisit is not None:
+        (out/"scene_reid_audit.json").write_text(json.dumps(list(revisit.audit.values()),indent=2),encoding="utf-8")
     (out / 'duplicate_groups').mkdir()
     (out / 'uncertain_pairs').mkdir()
     (out / 'high_similarity_pairs').mkdir()
@@ -291,6 +297,8 @@ def run_auto(args):
         'created_utc': datetime.now(timezone.utc).isoformat(),
         'source_run': str(run), 'output': str(out),
         'threshold': args.min_similarity,
+        'scene_revisit_enabled': revisit is not None,
+        'scene_verified_pairs': sum(e['verified'] for e in revisit.audit.values()) if revisit is not None else 0,
         'all_high_similarity_pairs_evaluated': len(pairs),
         'count_by_pair_result': dict(totals),
         'grouping': 'complete_link_with_motion_and_deep_gates' if spatial is not None else 'greedy_descending_complete_link_with_nonoverlap_and_class_guards',
@@ -298,7 +306,7 @@ def run_auto(args):
         'source_files_modified': False,
         'appearance_model': 'HSV_edge_plus_ResNet101_classifier_features' if spatial is not None else 'nonlearned_HSV_edge_features',
         'limitations': [
-            '0.90 is cosine descriptor similarity, NOT 90% probability of same physical fruit',
+            'Cosine descriptor similarity is NOT a probability of same physical fruit',
             'False merges and missed merges remain possible',
             'Video-wide frame interval conflicts may prevent some legitimate matches',
             'Counts require comparison against manually annotated unique fruits for validation',
@@ -329,6 +337,7 @@ def main():
     p.add_argument('--allow-legacy-crops', action='store_true')
     p.add_argument('--stable-v4', action='store_true')
     p.add_argument('--strict-v4-filter', action='store_true')
+    p.add_argument('--scene-reid', action='store_true')
     a = p.parse_args()
     if not (0.0 <= a.min_similarity <= 1.0) or not math.isfinite(a.min_similarity):
         p.error('--min-similarity must be in [0,1]')

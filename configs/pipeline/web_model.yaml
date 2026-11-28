@@ -2,7 +2,7 @@
 # Model architecture must remain compatible with the V3 implementation.
 pipeline:
   version: V4
-  revision: v4-web-004
+  revision: v4-web-005
 detection:
   model: yolov8s
   weights: models/detection/yolov8s_best.pt
