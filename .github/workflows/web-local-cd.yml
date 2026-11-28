@@ -1,0 +1,66 @@
+name: Deploy approved local release
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feature/pipeline-v4-stable-tracking'
+    runs-on: [self-hosted, coconut-local]
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    concurrency:
+      group: coconut-local-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy published release to persistent Windows checkout
+        shell: powershell
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_ROOT: ${{ vars.COCONUT_DEPLOY_ROOT }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_ACTOR: ${{ github.actor }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:DEPLOY_ROOT) { throw "Set COCONUT_DEPLOY_ROOT repository variable" }
+          Set-Location $env:DEPLOY_ROOT
+          if (git status --porcelain --untracked-files=no) { throw "Tracked deployment checkout is dirty" }
+          $headers = @{Authorization="Bearer $env:GH_TOKEN";Accept="application/vnd.github+json"}
+          $published = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$env:REPO_NAME/actions/workflows/web-registry.yml/runs?head_sha=$env:DEPLOY_SHA&status=success"
+          if ($published.total_count -lt 1) { throw "Publish this exact commit successfully first" }
+          # Refuse to interrupt active work; operator must also prevent new submissions.
+          try { $health = Invoke-RestMethod http://127.0.0.1:8000/health -TimeoutSec 5 } catch { $health = $null }
+          if ($health) {
+            $metrics = (Invoke-WebRequest http://127.0.0.1:8000/metrics -UseBasicParsing).Content
+            foreach ($state in @("queued","running")) {
+              if ($metrics -notmatch ('(?m)^coconut_jobs\{status="'+$state+'"\}\s+([0-9.eE+\-]+)')) { throw "Cannot verify queue state" }
+              if ([double]$Matches[1] -gt 0) { throw "Active jobs: do not deploy" }
+            }
+          }
+          if (!(Test-Path models/detection/yolov8s_best.pt) -or !(Test-Path models/classification/resnet101best.pth)) { throw "Missing model weights" }
+          git fetch origin feature/pipeline-v4-stable-tracking
+          if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }
+          git checkout --detach $env:DEPLOY_SHA
+          if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }
+          $env:COCONUT_IMAGE_PREFIX = "ghcr.io/"+$env:REPO_NAME.ToLowerInvariant()
+          $env:COCONUT_RELEASE_SHA = $env:DEPLOY_SHA
+          $env:GH_TOKEN | docker login ghcr.io -u $env:REGISTRY_ACTOR --password-stdin
+          if ($LASTEXITCODE -ne 0) { throw "Registry login failed" }
+          try {
+            $compose = @("-f","compose.yaml","-f","compose.gpu.yaml","-f","compose.lightweight.yaml","-f","compose.registry.yaml")
+            docker compose @compose pull backend worker frontend
+            if ($LASTEXITCODE -ne 0) { throw "Image pull failed" }
+            docker compose @compose up -d --no-build --wait
+            if ($LASTEXITCODE -ne 0) { throw "Deployment failed" }
+            $ready=$false
+            for ($i=0;$i -lt 30;$i++) {
+              try { $h=Invoke-RestMethod http://127.0.0.1:8000/health -TimeoutSec 5; if ($h.worker_online -and $h.database -eq "connected") {$ready=$true;break} } catch {}
+              Start-Sleep -Seconds 2
+            }
+            if (!$ready) { throw "Worker health did not become ready" }
+            $h | ConvertTo-Json
+            Invoke-RestMethod http://127.0.0.1:8000/api/model-profile | ConvertTo-Json -Depth 10
+            docker compose @compose ps
+          } finally { docker logout ghcr.io }

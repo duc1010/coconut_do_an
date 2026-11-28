@@ -1,0 +1,41 @@
+name: Publish approved private release images
+on:
+  workflow_dispatch:
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/feature/pipeline-v4-stable-tracking'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    concurrency:
+      group: coconut-registry-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful CI for this exact commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/web-local-ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.total_count' | grep -Ex '[1-9][0-9]*'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish commit-tagged lightweight images
+        run: |
+          set -eux
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for svc in backend frontend worker; do
+            df -h
+            docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml build "$svc"
+            case "$svc" in
+              worker) image=coconutvision-worker:lightweight-cu124 ;;
+              *) image="coconutvision-$svc:latest" ;;
+            esac
+            docker image inspect "$image" >/dev/null
+            docker tag "$image" "$prefix-$svc:$GITHUB_SHA"
+            docker push "$prefix-$svc:$GITHUB_SHA"
+          done
