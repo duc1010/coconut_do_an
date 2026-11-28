@@ -1,33 +1,20 @@
-# Review 3 — measured evidence and release freeze
-Date: 28 November 2026 (Vietnam local time). Tested source revision: `3bb935e94870fcf684eaa693eb144f84db4e328e`. Pipeline profile: v4-web-008. This is an evidence summary transcribed from operator-provided terminal logs and screenshots, not a fresh independent run. Original local evidence remains authoritative; verify files before submission. No AI changes in this documentation update.
+# Review 3 — final model configuration and evidence register
 
-## Architecture and deployment
-Six local Docker services: React frontend, FastAPI backend, PostgreSQL, CUDA AI worker, Prometheus, Grafana. Worker serially claims DB jobs. Recorded MP4 -> frame extraction -> YOLOv8s detection (768) -> DeepSORT tracking and motion/foreground checks -> bbox smoothing -> crop selection -> ResNet101 classification (768) -> track voting -> global Re-ID -> inventory and annotated video. Profile uses detection confidence .35, IoU .40, detector batch 4, classifier batch 1 and Re-ID thresholds .75 (see V4 technical notes); thresholds are experimental, not calibrated probabilities. The system estimates visible fruit/flower structures, not validated whole-tree biological yield.
+## Final system configuration
+The selected detection model is YOLOv8s Refined, from `improved_v2_v4_30-001.zip` (`improved_v2_v4_30/yolov8s/fit/weights/best.pt`). The selected classification model is MobileNetV2, from `baseline_v1_768_cls_v2_fresh.zip` (`baseline_v1_768_cls_v2_fresh/mobilenet_v2/best.pth`). Both use 768 × 768 input. The official configuration is V4, profile v4-web-009, implemented at commit `40b964f8ed3e866e8d5ebb504373ab9839afc217`. The operator installed both checkpoints and shared completed inference screenshots. Exact checkpoint hashes and execution profile should be verified from the local manifest and job artifacts before submission.
 
-## Measured detector precision experiment
-Windows native virtual environment, RTX 3050 Ti Laptop GPU, test3.mp4, 216 frames, 3 trials per precision, alternating order. Only detector precision changed; tracker/classifier unchanged. Docker worker stopped during test and restarted after. Source: outputs/benchmark/precision/20261128_124104_735842.
+Six local Docker services: React frontend, FastAPI backend, PostgreSQL, CUDA AI worker, Prometheus and Grafana. Recorded MP4 → frame extraction → YOLOv8s Refined detection → DeepSORT and motion/foreground checks → bbox smoothing → crop selection → MobileNetV2 classification → track voting → global Re-ID → inventory and annotated video. The MobileNetV2 training architecture uses adaptive max pooling and a 1280→256→512→3 head. The current Re-ID uses normalized 512-dimensional classifier features, HSV/edge similarity and spatial/temporal/scene checks. Default detector confidence 0.35, IoU 0.40, detector batch 4, classifier batch 1, Re-ID appearance/deep thresholds 0.75, interpolation gap 10 frames. Thresholds are experimental, not calibrated identity probabilities. Bunch context is disabled by default. The system estimates visible objects, not validated biological yield.
 
-| Metric | FP32 | FP16 | Change vs FP32 |
-|---|---:|---:|---:|
-| Pipeline duration (s) | 113.28 | 111.06 | -1.96% |
-| Wall duration (s) | 118.99 | 115.26 | -3.14% |
-| Pipeline FPS (mean of run FPS) | 1.909 | 1.945 | 1.87% |
-| Detection + tracking (s) | 42.35 | 40.30 | -4.83% |
-| Classification (s) | 29.98 | 30.00 | 0.10% |
-| Peak process-tree RSS (MiB) | 1931.87 | 2136.17 | 10.58% |
-| Peak device VRAM (MiB) | 668.00 | 722.00 | 8.08% |
+## Final-model quantitative evaluation
+Pending new measurements on the exact selected checkpoints. Do not reuse any timing, memory, count, accuracy or precision-comparison values from a different model configuration. Report model-selection results from the original six-model evaluation only with verified metric definitions, dataset splits and checkpoints. The current screenshots establish qualitative operation, not accuracy or speedup.
 
-| Output count | FP32 (each trial) | FP16 (each trial) |
-|---|---:|---:|
-| Mature | 3 | 4 |
-| Young | 5 | 5 |
-| Flower | 1 | 1 |
-| Uncertain | 0 | 0 |
+## Limitations — occlusion-induced track fragmentation
+Operator-supplied screenshots show a partially visible coconut at frame 219 (Global ID G00004), no detector proposals at frame 271 (raw=0, accepted=0), and a visually similar reappearing fruit assigned G00005 in a later screenshot. The operator identifies these as the same physical fruit; the still images alone cannot independently establish identity or the exact rejected association gate. The failure is consistent with detection loss during occlusion followed by track fragmentation and unsuccessful global identity recovery. Fronds and petioles obstruct the object, reducing appearance evidence. Long gaps and viewpoint changes can defeat motion and appearance matching. Global Re-ID can compare non-overlapping tracklets; simultaneous visibility is not required, and co-visible distinct objects should not be merged. Failure to reconnect creates a risk of duplicate counting and yield overestimation. Do not render a fictitious box indefinitely when fully hidden.
 
-FP16 reduces average pipeline duration slightly, while sampled RAM and VRAM increase and one extra mature ID appears. Keep FP32 as the proposed demo default pending independent accuracy evidence. Device-wide sampled VRAM includes baseline memory; not allocator peak. One clip and three repeats do not establish general speedup or accuracy. No Ground Truth supplied; MAE and F1 unavailable. No TensorRT/ONNX/INT8 claim.
+Future work: evaluate long-gap re-association with multiple high-quality crops, camera/scene alignment and spatial context; consider fruit-specific metric learning and multi-view geometry if data permits. Retain overlap, ambiguity and class guards to avoid false merges. Quantify ID switches, fragmentation, missed merges, false merges, IDF1 and per-video count MAE with independently annotated physical identities. This is a limitation and proposed future work, not a completed fix.
 
 ## API load experiment
-Docker V4 localhost; Locust read-only endpoints, nominal 60 seconds per level. Source: outputs/benchmark/load_20261128_191730/*_stats.csv.
+Infrastructure-only evidence collected during local system integration, not a benchmark of the selected model pair. Docker localhost; Locust read-only endpoints, nominal 60 seconds per level. Source: outputs/benchmark/load_20261128_191730/*_stats.csv.
 
 | Users | Requests | Failures | Mean ms | P95 ms | Requests/s |
 |---:|---:|---:|---:|---:|---:|
@@ -39,17 +26,17 @@ Docker V4 localhost; Locust read-only endpoints, nominal 60 seconds per level. S
 
 3,437 requests, zero observed failures. P95 at 1 user exceeds proposed 500 ms target, others meet it. Maximum tested load is 50 virtual users, not proven maximum capacity and not concurrent GPU inference. Stress-to-failure not executed. Invalid prior run with concatenated user argument is excluded.
 
-Concurrent upload: operator-reported 2/2 accepted and completed, zero upload failures; source outputs/benchmark/upload_20261128_120351_724013. Single GPU worker, serial inference; verify original summary and timestamps for submission.
+Concurrent upload and serial queue handling were exercised during integration; verify the original upload logs if reporting this as an infrastructure test. Do not treat it as final-model processing performance.
 
 ## Monitoring
-Prometheus target http://backend:8000/metrics reported UP; /health returned ok, database connected, worker_online true. Grafana screenshots showed 12 completed and 1 failed job, approximate P95 20–175 ms, API-reported CPU 0.2–1.5%, RAM 1.1–1.3 GiB, worker RSS 72.1 MiB and GPU idle (0%, 73 MiB VRAM at selected timestamp). These are screenshot observations at light load, not inference peaks; benchmark above is separate. Source outputs/benchmark/docker_evidence_20261128_115451_756956 and operator screenshots. Logging implemented and captured; full logs not independently inspected.
+Prometheus target http://backend:8000/metrics reported UP; /health returned ok, database connected, worker_online true. Grafana dashboards displayed job, HTTP, CPU, RAM and GPU telemetry. Do not reuse historical resource values as final-model measurements. Source: infrastructure evidence and operator screenshots. Logging implemented and captured; full logs not independently inspected.
 
 ## CI/CD status (do not report full deployment success)
-- [CI passed on tested commit](https://github.com/duc1010/coconut_do_an/actions/runs/46143793247).
+- [CI passed on selected-model implementation](https://github.com/duc1010/coconut_do_an/actions/runs/46176386790).
 - Local Docker build, startup, GPU availability, health and real video inference verified by operator.
 - Self-hosted Windows runner coconut-local registered and observed Idle; COCONUT_DEPLOY_ROOT configured.
 - [Registry run #4](https://github.com/duc1010/coconut_do_an/actions/runs/46164292733): initial push denied, retry failed on hosted runner with No space left on device. Private package existence is not proof all three images published. Registry and CD acceptance deferred by team decision. Workflows retained. Do not claim registry release or automatic CD successfully completed.
-- Current demo uses already-built local images. Do not rebuild merely for documentation.
+- Current local deployment uses the compatible CUDA runtime and source overlay; registry publication and CD remain deferred.
 
 ## Pipeline evolution — implementation comparison, not measured accuracy ranking
 
@@ -57,8 +44,8 @@ Prometheus target http://backend:8000/metrics reported UP; /health returned ok, 
 |---|---|---|
 | V1 | main, run_v1.py | Detection through tracking, crops, classification and local voting; repeated local IDs can cause double counting. |
 | V2 | feature/coconut-final-pipeline, run_coconut_final.py | Automated global Re-ID and inventory, fast crop extraction, result video; addresses reappearance and duplicate counting. |
-| V3 | feature/pipeline-v3-offline, run_v3_offline.py | Offline frame extraction, local bbox smoothing and short-gap interpolation, crop selection, global gallery, optional bunch context; improves evidence and temporal rendering design. Defaults detector 768/classifier 224. |
-| V4 | feature/pipeline-v4-stable-tracking | Both models 768 in current profile; camera-motion compensation, evidence-gated association and scene revisits, automatic foreground/color/size/sharpness filters, short-gap recovery. Addresses false positives, fragmented tracks, false merges and farmer-facing manual ROI burden. |
+| V3 | feature/pipeline-v3-offline, run_v3_offline.py | Offline frame extraction, local bbox smoothing and short-gap interpolation, crop selection, global gallery, optional bunch context; improves evidence and temporal rendering design. Historical implementation; compare under a controlled evaluation protocol. |
+| V4 | feature/pipeline-v4-stable-tracking | Final YOLOv8s Refined + MobileNetV2 configuration, both 768; camera-motion compensation, evidence-gated association and scene revisits, automatic foreground/color/size/sharpness filters, short-gap recovery. Addresses false positives, fragmented tracks, false merges and farmer-facing manual ROI burden. |
 
 See [V4 stable tracking](V4_STABLE_TRACKING.md) for exact revision history and known limitations. V4 heuristics do not prove target-tree ownership or eliminate fallen fruit/background. Lowering Re-ID thresholds can increase false merges. Compare all versions against identical independently annotated videos; document differing model inputs/checkpoints if comparing historical full systems. No unsupported accuracy improvement percentage.
 
@@ -67,7 +54,7 @@ See [V4 stable tracking](V4_STABLE_TRACKING.md) for exact revision history and k
 - Detection: benchmark/ground_truth_frames_template.csv and detection_eval.py for labeled-frame F1 at IoU .5 (not mAP); classification F1 and Re-ID/IDF1 require separate appropriate ground truth.
 - Six-model metrics: original training run logs, split, seed, checkpoint epoch and metric definitions; do not mix detection mAP and classification accuracy. Numerical ranking unavailable in this document until original runs inspected.
 - UAT: benchmark/UAT.md and uat_responses_template.csv; actual independent users, anonymous feedback and CSAT, no invented scores.
-- Handover: confirm authorized checkpoint/dataset links and hashes, final report/slides/demo. Teacher's original checklist not re-opened for this documentation update.
+- Handover: confirm authorized checkpoint/dataset links and hashes, final report/slides/demo. Verify against the original teacher checklist before submission.
 
 ## Suggested team handover
 Lead: deployment evidence and final integration; Khang: independent video labels and version comparison; Minh: real UAT and demo; group: review report. Proposed assignments, subject to team approval.

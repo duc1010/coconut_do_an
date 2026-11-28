@@ -14,3 +14,6 @@ See [deployment guide](WEB_LOCAL_DEPLOYMENT.md), [lightweight GPU guide](docs/DO
 
 ## Reproducibility
 configs/pipeline/web_model.yaml freezes web parameters per submitted job. Retain versioned checkpoints, independent ground truth, processed datasets and hashes. Benchmark and testing commands: [Task 3 evidence register](docs/TASK3_EVIDENCE.md). Artifact URLs must be supplied by project owners. All predictions are estimates; not validated biological yield.
+
+## Final V4 model selection and report evidence
+The selected pair is YOLOv8s Refined and MobileNetV2, both with 768 × 768 input (v4-web-009). See [final evidence register](docs/REVIEW3_MEASURED_RESULTS.md) for the configuration, occlusion limitation and pending quantitative evaluation. Historical experiments are not final-model metrics.

@@ -1,5 +1,5 @@
 # Task 3 V4 — evidence runbook
-Baseline release v4-web-008 (both models 768; both Re-ID thresholds .75). No AI change in this infrastructure update. Teacher checklist: 1.4/1.5 optimization and benchmarks, 2.1 CI/CD, 2.2 Docker, 2.3 monitoring, 3.1 tests, 3.2 load/stress, 3.3 UAT, 6.1/6.3 reproducibility and artifacts.
+Official release v4-web-009: YOLOv8s Refined and MobileNetV2 (both models 768; both Re-ID thresholds .75). Use new model-specific measurements for the final report. Registry/CD deferred; do not rerun solely for the report. Teacher checklist: 1.4/1.5 optimization and benchmarks, 2.1 CI/CD, 2.2 Docker, 2.3 monitoring, 3.1 tests, 3.2 load/stress, 3.3 UAT, 6.1/6.3 reproducibility and artifacts.
 
 ## Step 1: Monitoring (while one genuine video is processing)
 Open http://localhost:9090/targets and http://localhost:3000/d/coconut-local (login locally); screenshot CPU/RAM/GPU/VRAM/HTTP latency with real traffic. Run:

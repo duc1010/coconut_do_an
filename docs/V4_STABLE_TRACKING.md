@@ -32,3 +32,6 @@ Both HSV/edge and deep cosine thresholds lowered to .75 at operator request. All
 ## V4-web-008: automatic close-up proposal gate
 
 Both Re-ID thresholds stay .75. Reject proposals before tracking if short edge at detector input resolution is <24 pixels, or <=48 pixels and <=25% of a plausible high-confidence foreground reference (short edge >=80), or <=48 pixels with normalized crop Laplacian variance <35. Original RGB/BGR crop only, no model padding. Audit records detector_short_edge, sharpness and foreground_anchor_edge. This favors close-up capture and can reject small real young fruits, especially wide-angle UAV footage; scale and focus are not depth or tree ownership. Prior revisions retain their filtering decisions. Raw rejected detections remain visible in diagnostic images, excluded from accepted proposals; no manual ROI. Evaluate on annotated on-tree and background fruit before use.
+
+## v4-web-009 — final selected model profile
+YOLOv8s Refined and MobileNetV2, both 768 × 768. Global Re-ID uses 512-dimensional classifier features and retains the 0.75 appearance/deep gates. Earlier sections document historical development behavior only. See [final evidence and occlusion limitation](REVIEW3_MEASURED_RESULTS.md) for report-facing specifications. Final-model quantitative results remain pending.
