@@ -32,6 +32,8 @@ def process(jid):
     p=frozen["profile"]
     device=os.environ.get("COCONUT_DEVICE","auto")
     execution=dict(status="fingerprinting",started_at=now(),requested_device=device,profile_sha256=frozen["profile_sha256"])
+    if p["pipeline"]["version"]=="V4":
+        execution.update(target_scope_mode=frozen.get("target_scope_mode","manual_keyframes"),target_scope_sha256=frozen["target_scope_sha256"])
     manifest=folder/"model_execution.json"
     profiles.write_json_atomic(manifest,execution)
     change(jid,stage="model_fingerprinting")
@@ -47,6 +49,8 @@ def process(jid):
             if proc.wait()!=0:raise RuntimeError("Pipeline failed; see worker.log on deployment host")
     if profiles.fingerprint(p)!={k:execution[k] for k in ("detection","classification","pipeline_source_sha256")}:
         raise RuntimeError("Checkpoint or pipeline source changed during inference; result not accepted")
+    if p["pipeline"]["version"]=="V4" and profiles.read_snapshot(jid).get("target_scope_sha256")!=execution["target_scope_sha256"]:
+        raise RuntimeError("Target scope changed during inference")
     final=run_dir(jid)/"final_results"
     for name in ("yield_summary.json","global_inventory.csv","global_id_images/ALL_GLOBAL_IDS.html","result_global_reid.mp4"):
         if not (final/name).is_file():raise RuntimeError("Missing result: "+name)

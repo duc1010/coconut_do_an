@@ -109,12 +109,13 @@ async def create_job(file:UploadFile=File(...),confidence:float|None=Form(None,g
         raise HTTPException(409,"Model configuration changed; reload the page before submitting")
     frozen=profiles.snapshot(current["profile"],confidence,bunch_context)
     if frozen["profile"]["pipeline"]["version"]=="V4":
-        from .target_scope import validate_scope
+        from .target_scope import validate_scope,full_frame_scope
         try:
-            if not target_scope or len(target_scope)>20000:raise ValueError("Select target-tree keyframes")
-            scope=validate_scope(json.loads(target_scope))
+            if target_scope is not None and len(target_scope)>20000:raise ValueError("Target scope too large")
+            scope=validate_scope(json.loads(target_scope)) if target_scope is not None else full_frame_scope()
         except (ValueError,TypeError) as exc:
             raise HTTPException(422,str(exc)) from exc
+        frozen["target_scope_mode"]="manual_keyframes" if target_scope is not None else "automatic_full_frame"
         frozen["target_scope"]=scope
         frozen["target_scope_sha256"]=profiles.digest(scope)
     confidence=frozen["profile"]["detection"]["confidence"]

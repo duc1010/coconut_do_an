@@ -21,7 +21,7 @@ class WebTests(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None,None,None)
     def upload(self):
-        return self.client.post("/api/jobs",files={"file":("test.mp4",b"\x00\x00\x00\x18ftypisom"+b"\x00"*40,"video/mp4")},data={"bunch_context":"true","confidence":".3","target_scope":json.dumps([{"t":0,"x":0,"y":0,"w":1,"h":1},{"t":1,"x":0,"y":0,"w":1,"h":1}])})
+        return self.client.post("/api/jobs",files={"file":("test.mp4",b"\x00\x00\x00\x18ftypisom"+b"\x00"*40,"video/mp4")},data={"bunch_context":"true","confidence":".3"})
     def test_upload_queue_and_claim(self):
         r=self.upload()
         self.assertEqual(r.status_code,202,r.text)
@@ -47,6 +47,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(args[args.index("--cls-size")+1],"768")
         self.assertIn("--stable-v4",args)
         self.assertEqual(len(frozen["target_scope"]),2)
+        self.assertEqual(frozen["target_scope_mode"],"automatic_full_frame")
+        self.assertEqual(j["model"]["target_scope_mode"],"automatic_full_frame")
         self.assertEqual(args[args.index("--context-weight")+1],"0.45")
         changed=p.load_profile()
         changed["detection"]["image_size"]=640
@@ -56,6 +58,14 @@ class WebTests(unittest.TestCase):
             self.assertEqual(r.status_code,409)
         with Session.begin() as s:s.add(Job(id="legacy-test",filename="old.mp4",status="completed"))
         self.assertEqual(self.client.get("/api/jobs/legacy-test").json()["model"]["origin"],"legacy_unknown")
+    def test_optional_manual_scope_and_invalid_scope(self):
+        mp4={"file":("test.mp4",b"\x00\x00\x00\x18ftypisom"+b"\x00"*40,"video/mp4")}
+        regions=[dict(t=t,x=.1,y=.1,w=.6,h=.6) for t in (0,1)]
+        response=self.client.post("/api/jobs",files=mp4,data={"target_scope":json.dumps(regions)})
+        self.assertEqual(response.status_code,202,response.text)
+        self.assertEqual(response.json()["model"]["target_scope_mode"],"manual_keyframes")
+        response=self.client.post("/api/jobs",files=mp4,data={"target_scope":"[]"})
+        self.assertEqual(response.status_code,422)
     def test_forecast_and_storage_delete(self):
         from web_backend.forecast import forecast
         from web_backend.db import DATA

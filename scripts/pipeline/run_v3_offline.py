@@ -192,8 +192,9 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
             if v4:
                 motion.add(r["frame"],img)
                 region=region_at(args.scope,(int(r["frame"])-1)/max(1,len(frames)-1))
-                rx,ry,rw,rh=region
-                cv2.rectangle(det_view,(int(rx*w),int(ry*h)),(int((rx+rw)*w),int((ry+rh)*h)),(255,180,0),2)
+                if getattr(args,"scope_mode","manual_keyframes")=="manual_keyframes":
+                    rx,ry,rw,rh=region
+                    cv2.rectangle(det_view,(int(rx*w),int(ry*h)),(int((rx+rw)*w),int((ry+rh)*h)),(255,180,0),2)
             if i in by_index:
                 for box in by_index[i].boxes:
                     if int(box.cls.item()) != int(cfg["class_id"]):
@@ -601,9 +602,15 @@ def arguments(argv=None):
 def main(argv=None):
     args=arguments(argv)
     if args.stable_v4:
-        from web_backend.target_scope import validate_scope
-        if not args.target_scope:raise ValueError("V4 requires target-tree keyframes")
-        args.scope=validate_scope(json.loads(path(args.target_scope).read_text(encoding="utf-8"))["target_scope"])
+        from web_backend.target_scope import validate_scope,full_frame_scope
+        if args.target_scope:
+            scope_snapshot=json.loads(path(args.target_scope).read_text(encoding="utf-8"))
+            args.scope=validate_scope(scope_snapshot["target_scope"])
+            args.scope_mode=scope_snapshot.get("target_scope_mode","manual_keyframes")
+        else:
+            args.scope=full_frame_scope()
+            args.scope_mode="automatic_full_frame"
+        if args.scope_mode not in ("manual_keyframes","automatic_full_frame") or (args.scope_mode=="automatic_full_frame" and args.scope!=full_frame_scope()):raise ValueError("Invalid target scope mode")
     import torch
     import yaml
     from ultralytics import YOLO

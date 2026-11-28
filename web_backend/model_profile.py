@@ -94,7 +94,12 @@ def snapshot(profile,confidence=None,context=None,origin="submission"):
     if confidence is not None:p["detection"]["confidence"]=confidence
     if context is not None:p["bunch_context"]["enabled"]=context
     p=Profile.model_validate(p).model_dump()
-    return dict(schema_version=1,origin=origin,captured_at=now(),profile_sha256=digest(p),profile=p)
+    data=dict(schema_version=1,origin=origin,captured_at=now(),profile_sha256=digest(p),profile=p)
+    if p["pipeline"]["version"]=="V4":
+        from .target_scope import full_frame_scope
+        scope=full_frame_scope()
+        data.update(target_scope_mode="automatic_full_frame",target_scope=scope,target_scope_sha256=digest(scope))
+    return data
 
 def job_folder(jid):return DATA/"uploads"/jid
 
@@ -105,8 +110,10 @@ def read_snapshot(jid):
     profile=Profile.model_validate(data["profile"]).model_dump()
     if data["profile_sha256"]!=digest(profile):raise ValueError("Job profile integrity mismatch")
     if profile["pipeline"]["version"]=="V4":
-        from .target_scope import validate_scope
+        from .target_scope import validate_scope,full_frame_scope
         scope=validate_scope(data.get("target_scope"))
+        mode=data.get("target_scope_mode","manual_keyframes")
+        if mode not in ("manual_keyframes","automatic_full_frame") or (mode=="automatic_full_frame" and scope!=full_frame_scope()):raise ValueError("Invalid target scope mode")
         if data.get("target_scope_sha256")!=digest(scope):raise ValueError("Target scope integrity mismatch")
     return data
 
@@ -148,7 +155,7 @@ def metadata(jid):
                 det_size=p["detection"]["image_size"],cls_size=p["classification"]["image_size"],
                 reid_threshold=p["reid"]["similarity_threshold"],bunch_context=p["bunch_context"]["enabled"],
                 confidence=p["detection"]["confidence"],profile_sha256=snap["profile_sha256"],
-                origin=snap["origin"],profile=p,target_scope=snap.get("target_scope"),target_scope_sha256=snap.get("target_scope_sha256"),execution=execution,resolved_device=actual.get("resolved_device"))
+                origin=snap["origin"],profile=p,target_scope_mode=snap.get("target_scope_mode","manual_keyframes" if snap.get("target_scope") else None),target_scope=snap.get("target_scope"),target_scope_sha256=snap.get("target_scope_sha256"),execution=execution,resolved_device=actual.get("resolved_device"))
         if actual:
             return dict(version=actual.get("pipeline_version"),revision=None,det_size=actual.get("det_size"),
                 cls_size=actual.get("cls_size"),reid_threshold=actual.get("min_similarity"),

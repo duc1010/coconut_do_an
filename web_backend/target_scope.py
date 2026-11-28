@@ -1,6 +1,9 @@
-"""Explicit normalized target-tree keyframes. No automatic tree-membership claim."""
+"""Optional target-tree keyframes and full-frame default; no tree-membership claim."""
 import math
 from bisect import bisect_right
+
+def full_frame_scope():
+    return [dict(t=float(t),x=0.,y=0.,w=1.,h=1.) for t in (0,1)]
 
 def validate_scope(value):
     if not isinstance(value,list) or not 2<=len(value)<=100:
