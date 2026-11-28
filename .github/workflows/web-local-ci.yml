@@ -21,6 +21,14 @@ jobs:
       - run: python -m unittest discover -s tests -p test_foreground_filter.py -v
       - run: python -m unittest discover -s tests -p test_scene_reid.py -v
       - run: python -m unittest discover -s tests -p test_benchmark_detection.py -v
+      - name: Validate bounded load levels
+        shell: pwsh
+        run: |
+          $result = & ./benchmark/load_matrix.ps1 -Users '1,5,10,20,50' -ValidateOnly 6>&1 | Out-String
+          if ($result -notmatch 'Load levels: 1, 5, 10, 20, 50') { throw "Unexpected load levels: $result" }
+          $rejected=$false
+          try { & ./benchmark/load_matrix.ps1 -Users '15102050' -ValidateOnly } catch { $rejected=$true }
+          if (!$rejected) { throw "Unbounded load target accepted" }
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

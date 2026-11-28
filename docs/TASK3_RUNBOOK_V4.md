@@ -11,7 +11,7 @@ Outputs/benchmark/docker_evidence_* contains timestamps, target health, metrics,
 ## Step 2: Load tests
 ```powershell
 python -m pip install locust requests
-powershell -ExecutionPolicy Bypass -File benchmark/load_matrix.ps1 -Users 1,5,10,20,50
+powershell -ExecutionPolicy Bypass -File benchmark/load_matrix.ps1 -Users '1,5,10,20,50'
 python benchmark/concurrent_upload.py --video data/videos/test3.mp4 --users 2
 ```
 Run sequentially, check free disk, use a short clip (<50 MiB). Read-only load is separate from GPU queue test. Suggested acceptance targets before running: p95 <=500 ms and error rate <1% for read-only API. Report maximum tested load, not proven capacity. For stress test increase users in bounded steps (e.g. 75,100) only if previous run passes and resources allow. Concurrent upload measures two actual requests and serial job completion, not simultaneous GPU inference. Jobs retained.
@@ -30,3 +30,5 @@ CI must pass at release commit. On private GitHub repository Actions manually di
 
 ## Step 5: UAT and handover
 Use benchmark/UAT.md and anonymous real responses; run score_uat.py. Have actual users or experts execute five tasks, record CSAT 1–5, comments and failures. No invented responses. Add authorized links and SHA-256 for both checkpoint files and processed dataset ZIPs to artifact manifest; verify access from teammate account. Use Swagger /docs. Prepare final report and actual 3–5-minute video.
+
+Load matrix accepts a quoted comma-separated list or no `-Users` argument. Levels above 100 and malformed/concatenated arguments are rejected before traffic starts. The November 28 accidental `15102050` target is not a valid capacity result; preserve its logs separately.
