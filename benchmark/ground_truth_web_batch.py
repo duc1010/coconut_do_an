@@ -10,10 +10,12 @@ import math
 import re
 import shutil
 import time
+import sys
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 BASE = "http://127.0.0.1:8000"
 CLASSES = ("mature", "young", "flower")
 KEYS = ("mature_coconut_unique", "young_coconut_unique", "coconut_flower_structures_unique")
@@ -137,7 +139,7 @@ def copy_evidence(jid, dest, include_gallery=False):
     return str(run)
 
 
-def evaluate_case(session, folder, video, gt, profile, hashes, timeout, min_free, include_gallery):
+def evaluate_case(session, folder, video, gt, profile, hashes, timeout, min_free, include_gallery, compact_history=False):
     dest = folder / OUTPUT
     dest.mkdir(exist_ok=True)
     statefile = dest / "submission.json"
@@ -215,6 +217,11 @@ def evaluate_case(session, folder, video, gt, profile, hashes, timeout, min_free
         time.sleep(1)
     result = get(session, "/api/jobs/" + jid + "/results")
     write_json(dest / "api_results.json", result)
+    if compact_history:
+        from benchmark.compact_web_history import compact_job
+        compact = compact_job(ROOT / "outputs" / "pipeline_v3" / jid)
+        write_json(dest / "preview_compaction.json", compact)
+        print(f"  Preview compression saved {compact['saved_bytes']/1024**2:.1f} MiB (original dimensions kept)", flush=True)
     row["original_output"] = copy_evidence(jid, dest, include_gallery)
     summary = result["summary"]
     pred = {c: int(summary[k]) for c, k in zip(CLASSES, KEYS)}
@@ -278,6 +285,7 @@ def main():
     p.add_argument("--timeout", type=int, default=7200, help="Polling timeout per video in seconds")
     p.add_argument("--min-free-gib", type=float, default=5.0, help="Disk safety floor before each new upload; not a guarantee of sufficient space")
     p.add_argument("--include-gallery", action="store_true", help="Also copy Global ID gallery images/HTML")
+    p.add_argument("--compact-history", action="store_true", help="Lossy JPEG compression of completed job previews at original dimensions; preserves Web History, original video, crops and metrics")
     a = p.parse_args()
     if a.limit < 0 or a.timeout < 1 or a.min_free_gib < 1:
         p.error("Invalid limit, timeout or disk safety floor")
@@ -308,7 +316,7 @@ def main():
             print(f"\n=== {folder.name} ===", flush=True)
             try:
                 row = evaluate_case(session, folder, video, gt, profile, hashes,
-                                    a.timeout, a.min_free_gib, a.include_gallery)
+                                    a.timeout, a.min_free_gib, a.include_gallery, a.compact_history)
             except Exception as exc:
                 print(f"STOP: {exc}", flush=True)
                 write_reports(root, rows, manifest)
