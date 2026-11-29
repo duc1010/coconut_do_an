@@ -1,0 +1,49 @@
+name: Coconut Web Integration CI
+on:
+  push:
+    branches: [main, feature/web-local-deployment, optimization/docker-lightweight-gpu, feature/pipeline-v4-stable-tracking]
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r web_backend/requirements.txt httpx numpy opencv-python-headless ruff Pillow
+      - run: python -m compileall -q web_backend scripts/pipeline benchmark
+      - run: ruff check --select E9,F63,F7,F82 web_backend scripts/pipeline benchmark
+      - run: python -m unittest discover -s tests -p test_checkpoint_compat.py -v
+      - run: python -m unittest discover -s tests -p test_web_api.py -v
+      - run: python -m unittest discover -s tests -p test_v3_offline.py -v
+      - run: python -m unittest discover -s tests -p test_stable_tracking.py -v
+      - run: python -m unittest discover -s tests -p test_foreground_filter.py -v
+      - run: python -m unittest discover -s tests -p test_scene_reid.py -v
+      - run: python -m unittest discover -s tests -p test_benchmark_detection.py -v
+      - run: python -m unittest discover -s tests -p test_compact_web_history.py -v
+      - name: Validate bounded load levels
+        shell: pwsh
+        run: |
+          $result = & ./benchmark/load_matrix.ps1 -Users '1,5,10,20,50' -ValidateOnly 6>&1 | Out-String
+          if ($result -notmatch 'Load levels: 1, 5, 10, 20, 50') { throw "Unexpected load levels: $result" }
+          $rejected=$false
+          try { & ./benchmark/load_matrix.ps1 -Users '15102050' -ValidateOnly } catch { $rejected=$true }
+          if (!$rejected) { throw "Unbounded load target accepted" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: fontend/coconut-frontend/package-lock.json
+      - run: npm ci
+        working-directory: fontend/coconut-frontend
+      - run: npm run build
+        working-directory: fontend/coconut-frontend
+      - run: docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml config -q
+      - run: docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml -f compose.model-update.yaml config -q
+      - run: docker compose build backend frontend
+      - name: Validate registry override
+        env:
+          COCONUT_IMAGE_PREFIX: ghcr.io/example/coconut
+          COCONUT_RELEASE_SHA: test
+        run: docker compose -f compose.yaml -f compose.gpu.yaml -f compose.lightweight.yaml -f compose.registry.yaml config -q

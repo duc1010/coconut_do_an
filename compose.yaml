@@ -1,0 +1,72 @@
+name: coconutvision
+x-shared-env: &shared-env
+  DATABASE_URL: postgresql+psycopg://coconut:${POSTGRES_PASSWORD:-local-demo-change-me}@database:5432/coconut
+  COCONUT_WEB_DATA: /app/outputs/web
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: coconut
+      POSTGRES_USER: coconut
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-change-me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U coconut -d coconut"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  backend:
+    build:
+      context: .
+      dockerfile: web_backend/Dockerfile
+    environment: *shared-env
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - ./outputs:/app/outputs
+    depends_on:
+      database: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    build:
+      context: .
+      dockerfile: web_backend/Dockerfile.worker
+    environment:
+      <<: *shared-env
+      COCONUT_DEVICE: auto
+    volumes:
+      - ./outputs:/app/outputs
+      - ./models:/app/models:ro
+    depends_on:
+      backend: {condition: service_healthy}
+    init: true
+  frontend:
+    build: ./fontend/coconut-frontend
+    ports: ["127.0.0.1:5173:80"]
+    depends_on:
+      backend: {condition: service_healthy}
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    depends_on: [backend]
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-demo-change-me}
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+volumes:
+  pgdata:
+  prometheusdata:
+  grafanadata:

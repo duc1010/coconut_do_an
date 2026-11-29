@@ -1,0 +1,12 @@
+# Local source overlay for an already-built compatible runtime; avoids rebuilding CUDA.
+services:
+  backend:
+    volumes:
+      - ./web_backend:/app/web_backend:ro
+      - ./configs/pipeline/web_model.yaml:/app/configs/pipeline/web_model.yaml:ro
+  worker:
+    volumes:
+      - ./web_backend:/app/web_backend:ro
+      - ./scripts:/app/scripts:ro
+      - ./src:/app/src:ro
+      - ./configs:/app/configs:ro

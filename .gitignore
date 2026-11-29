@@ -56,3 +56,6 @@ third_party/yolov5/
 runs/
 
 outputs/
+.env
+**/node_modules/
+**/dist/

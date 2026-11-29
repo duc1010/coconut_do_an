@@ -1,0 +1,9 @@
+# Combine with compose.yaml and compose.gpu.yaml for GPU deployment.
+# Start only database, backend, worker and frontend for a minimal demo.
+# Explicit separate tag preserves the original worker image for rollback.
+services:
+  worker:
+    image: coconutvision-worker:lightweight-cu124
+    build:
+      context: .
+      dockerfile: web_backend/Dockerfile.worker.lightweight

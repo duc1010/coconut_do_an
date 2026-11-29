@@ -18,7 +18,7 @@ class CoconutTracker:
             bgr=True,
         )
 
-    def update(self, detections, frame):
+    def update(self, detections, frame, camera_transform=None, include_tentative=False):
         """
         detections:
             [
@@ -28,6 +28,10 @@ class CoconutTracker:
 
         frame: Anh BGR tu OpenCV.
         """
+        if camera_transform is not None:
+            from scripts.pipeline.stable_tracking import compensate_kalman
+            for track in self.tracker.tracker.tracks:
+                track.mean,track.covariance=compensate_kalman(track.mean,track.covariance,camera_transform)
         tracks = self.tracker.update_tracks(
             detections,
             frame=frame,
@@ -37,7 +41,7 @@ class CoconutTracker:
 
         for track in tracks:
             # Bo qua track chua duoc xac nhan
-            if not track.is_confirmed():
+            if not track.is_confirmed() and not include_tentative:
                 continue
 
             missed_frames = int(track.time_since_update)
@@ -59,6 +63,7 @@ class CoconutTracker:
             results.append(
                 {
                     "track_id": int(track.track_id),
+                    "confirmed": track.is_confirmed(),
                     "bbox": [x1, y1, x2, y2],
                     "missed_frames": missed_frames,
                     "predicted": predicted,
