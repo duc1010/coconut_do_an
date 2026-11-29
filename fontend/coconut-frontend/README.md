@@ -1,36 +1,5 @@
-# Coconut Palm AI - Task 3 Frontend
+# CoconutVision frontend
 
-A React + Vite starter for **Task 3, Stage 1 (UI/UX)** of the coconut UAV capstone project.
+React + Vite UI for the final V4 Web product. Requires Node.js 22 and a running backend for actual analysis. It submits recorded MP4 to the FastAPI job API, polls job state, and displays annotated video, counts, gallery, harvest planning, feedback, History and annotation review. No live camera inference or public authentication.
 
-## Run
-
-Requirements: Node.js 20.19+ or 22.12+ (compatible with Vite 6).
-
-```bash
-npm install
-npm run dev
-```
-
-Visit the local URL printed by Vite (usually http://localhost:5173).
-
-## Included
-
-- Dashboard
-- UAV Analysis: JPG / PNG / MP4 file selection and local preview, confidence slider
-- Upload history: metadata saved in browser localStorage (not actual predictions)
-- Feedback: basic local feedback
-- Placeholder result panel for future inference connection
-- API integration stub in `src/services/api.js`
-
-## Still required for Task 3 compliance
-
-- Connect actual CV inference (bounding box / segmentation mask and metrics).
-- Persist predictions and associated images/videos securely in backend/database.
-- Tie thumbs-up/down to a specific prediction.
-- Build an Edit Ground Truth tool (edit box/mask/label, save annotated ground truth).
-- Add actual processing/error states once API is integrated, and perform usability testing.
-- Backend, model optimization and benchmarking are separate tasks.
-
-## Integration
-
-Copy `.env.example` to `.env` and configure `VITE_API_BASE_URL` when the API exists. The current UI intentionally does not call the model or fabricate results.
+For Docker use the [root README](../../README.md). For native development, from this directory run npm ci and npm run dev; API defaults to local backend via Vite configuration. For a production frontend build run npm run build. Do not launch a native frontend on the same port as Docker. Predictions come from the backend, not fabricated browser data. The old starter description is archived in legacy/docs.

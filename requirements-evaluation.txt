@@ -1,0 +1,5 @@
+requests>=2.31,<3
+Pillow>=10,<13
+locust>=2.20,<3
+# Optional historical detector training dependency (use separate research environment):
+# torchmetrics and pycocotools are specified in research/training/requirements-baseline.txt.

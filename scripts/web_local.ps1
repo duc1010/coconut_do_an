@@ -68,7 +68,7 @@ $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environ
 if (!(Test-Path $Python)) { throw "Missing .venv Python: $Python" }
 $Node = (Get-Command node.exe -ErrorAction Stop).Source
 if (!(Test-Path $Vite)) { throw "Run npm.cmd ci in $Front first." }
-foreach ($weights in @("models\detection\yolov8s_best.pt","models\classification\resnet101best.pth")) {
+foreach ($weights in @("models\detection\yolov8s_refined_best.pt","models\classification\mobilenet_v2_best.pth")) {
     # Model profiles can reference other compatible checkpoints; these are only the defaults.
     if (!(Test-Path (Join-Path $Root $weights))) { Write-Warning "Default checkpoint missing: $weights. Check web_model.yaml." }
 }

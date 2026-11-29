@@ -1,0 +1,57 @@
+size: 768
+epochs: 100
+seed: 42
+detection_root: data/detection/processed/dataset_split_one_class_v4
+classification_root: data/classification/processed/dataset_classification_augmented_v2
+output_root: runs/baseline_v1_768_cls_v2_fresh
+batch:
+  yolov5s: 4
+  yolov8s: 4
+  fasterrcnn_vgg16: 2
+  mobilenet_v2: 4
+  resnet50: 8
+  resnet101: 2
+lr:
+  fasterrcnn_vgg16: 0.001
+  mobilenet_v2: 2.0e-05
+  resnet50: 1.0e-05
+  resnet101: 1.0e-05
+workers: 0
+yolov5_repo: third_party/yolov5_baseline
+fasterrcnn_paper_attention: true
+classification_online_augmentation: false
+confidence: 0.25
+inference_confidence: 0.001
+nms_iou: 0.7
+max_detections: 100
+evaluate_test: true
+amp: true
+amp_overrides:
+  mobilenet_v2: false
+accumulate: 1
+yolov8_options:
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  close_mosaic: 10
+  warmup_epochs: 3.0
+  warmup_momentum: 0.8
+  weight_decay: 0.0005
+  lrf: 0.01
+  cutmix: 0.0
+  bgr: 0.0
+  copy_paste_mode: flip
+  optimizer: AdamW
+  lr0: 0.002
+  momentum: 0.9
+  warmup_bias_lr: 0.0

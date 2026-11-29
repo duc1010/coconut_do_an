@@ -1,0 +1,40 @@
+project:
+  name: baseline_3_models_patience12
+  output_dir: runs
+
+data:
+  root: data/classification/processed/coconut_v2_split_grouped
+  image_size: 224
+  batch_size: 8
+  num_workers: 0
+
+models:
+  - mobilenet_v2
+  - resnet50
+  - resnet101
+
+training:
+  epochs: 30
+  learning_rate: 0.0001
+  weight_decay: 0.0
+  optimizer: adamw
+  label_smoothing: 0.0
+  dropout: 0.0
+  gradient_accumulation: 1
+
+scheduler:
+  mode: max
+  factor: 0.5
+  patience: 2
+  min_lr: 0.000001
+
+early_stopping:
+  monitor: val_accuracy
+  patience: 12
+  min_delta: 0.0
+
+checkpoint:
+  save_every: 5
+  resume: false
+
+seed: 42

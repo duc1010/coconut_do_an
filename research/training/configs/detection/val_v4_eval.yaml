@@ -1,0 +1,6 @@
+﻿path: 'C:/coconut_do_an/data/detection/processed/dataset_split_one_class_v4'
+train: train/images
+val: val/images
+test: test/images
+nc: 1
+names: ['coconut']

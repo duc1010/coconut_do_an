@@ -52,6 +52,7 @@ Concurrent upload and serial queue handling were exercised during integration; v
 Prometheus target http://backend:8000/metrics reported UP; /health returned ok, database connected, worker_online true. Grafana dashboards displayed job, HTTP, CPU, RAM and GPU telemetry. Do not reuse historical resource values as final-model measurements. Source: infrastructure evidence and operator screenshots. Logging implemented and captured; full logs not independently inspected.
 
 ## CI/CD status (do not report full deployment success)
+- [CI passed on main after V4 merge](https://github.com/duc1010/coconut_do_an/actions/runs/46274564976).
 - [CI passed on selected-model implementation](https://github.com/duc1010/coconut_do_an/actions/runs/46176386790).
 - Local Docker build, startup, GPU availability, health and real video inference verified by operator.
 - Self-hosted Windows runner coconut-local registered and observed Idle; COCONUT_DEPLOY_ROOT configured.
@@ -62,10 +63,10 @@ Prometheus target http://backend:8000/metrics reported UP; /health returned ok, 
 
 | Version | Source | Main change / motivation |
 |---|---|---|
-| V1 | main, run_v1.py | Detection through tracking, crops, classification and local voting; repeated local IDs can cause double counting. |
+| V1 | historical main commit 061cff4, run_v1.py | Detection through tracking, crops, classification and local voting; repeated local IDs can cause double counting. |
 | V2 | feature/coconut-final-pipeline, run_coconut_final.py | Automated global Re-ID and inventory, fast crop extraction, result video; addresses reappearance and duplicate counting. |
 | V3 | feature/pipeline-v3-offline, run_v3_offline.py | Offline frame extraction, local bbox smoothing and short-gap interpolation, crop selection, global gallery, optional bunch context; improves evidence and temporal rendering design. Historical implementation; compare under a controlled evaluation protocol. |
-| V4 | feature/pipeline-v4-stable-tracking | Final YOLOv8s Refined + MobileNetV2 configuration, both 768; camera-motion compensation, evidence-gated association and scene revisits, automatic foreground/color/size/sharpness filters, short-gap recovery. Addresses false positives, fragmented tracks, false merges and farmer-facing manual ROI burden. |
+| V4 | main (merged from feature/pipeline-v4-stable-tracking) | Final YOLOv8s Refined + MobileNetV2 configuration, both 768; camera-motion compensation, evidence-gated association and scene revisits, automatic foreground/color/size/sharpness filters, short-gap recovery. Addresses false positives, fragmented tracks, false merges and farmer-facing manual ROI burden. |
 
 See [V4 stable tracking](V4_STABLE_TRACKING.md) for exact revision history and known limitations. V4 heuristics do not prove target-tree ownership or eliminate fallen fruit/background. Lowering Re-ID thresholds can increase false merges. Compare all versions against identical independently annotated videos; document differing model inputs/checkpoints if comparing historical full systems. No unsupported accuracy improvement percentage.
 
@@ -78,3 +79,18 @@ See [V4 stable tracking](V4_STABLE_TRACKING.md) for exact revision history and k
 
 ## Suggested team handover
 Lead: deployment evidence and final integration; Khang: independent video labels and version comparison; Minh: real UAT and demo; group: review report. Proposed assignments, subject to team approval.
+
+## Preliminary Web count evaluation (operator-provided terminal excerpt)
+Four jobs completed in the first Ground Truth batch before the disk safety floor stopped the run. These counts are user-reported folder reference labels, not independently annotated object identities. Raw local CSV and galleries have not been independently inspected. Do not extrapolate to all 15 videos.
+
+| Video | Reference mature | Reference young | Predicted mature | Predicted young | Uncertain IDs |
+|---|---:|---:|---:|---:|---:|
+| 10mature2young | 10 | 2 | 10 | 4 | 8 |
+| 15mature | 15 | 0 | 19 | 14 | 7 |
+| 16mature 1young | 16 | 1 | 18 | 4 | 4 |
+| 1mature | 1 | 0 | 10 | 5 | 6 |
+
+All four reported zero flower structures. Later batch outputs must be verified from V4_batch_results.csv, V4_count_metrics.json, original videos and Global ID galleries before publishing aggregate metrics. The three 4mature_01–03 folders require independent count and duplicate-content review. The optional preview compaction is post-inference, preserves source MP4 and gallery, and does not change predictions.
+
+## Background false positives — limitation and proposed future work
+Operator screenshots show apparent leaf/background crops assigned mature or young coconut labels. This is consistent with detector false positives followed by closed-set three-class classification; high classifier confidence is not proof of object validity. Confirm each case using raw frames, detection boxes and gallery before assigning error causes. Proposed future work: mine difficult negative examples from a separate development set, annotate true coconut objects only (empty labels for verified background-only images), then fine-tune the existing detector while preserving its one-class task. Compare false positives, recall, F1/mAP and count error on independent held-out data. Never use evaluation videos for training and then report them as independent tests. No hard-negative fine-tuning has been performed or measured in this release.

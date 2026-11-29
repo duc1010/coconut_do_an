@@ -1,3 +1,5 @@
+# Historical exploratory Conda environment; not the complete V4 runtime.
+# For deployment use Docker; for native AI use requirements.txt and web_backend/requirements.txt.
 name: coconut-ai
 
 channels:

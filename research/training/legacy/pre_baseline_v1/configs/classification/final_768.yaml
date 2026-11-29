@@ -1,0 +1,36 @@
+project:
+  name: resnet50_final_768
+  output_dir: runs/classification
+
+data:
+  root: data/classification/processed/coconut_v2_split_grouped
+  image_size: 768
+  batch_size: 1
+  num_workers: 0
+
+models:
+  - resnet50
+
+training:
+  epochs: 10
+  learning_rate: 0.0001
+  weight_decay: 0.0
+  optimizer: adamw
+  label_smoothing: 0.0
+  dropout: 0.0
+  gradient_accumulation: 4
+
+scheduler:
+  mode: max
+  factor: 0.5
+  patience: 2
+  min_lr: 0.000001
+
+early_stopping:
+  patience: 3
+  min_delta: 0.0
+
+checkpoint:
+  save_every: 2
+
+seed: 42

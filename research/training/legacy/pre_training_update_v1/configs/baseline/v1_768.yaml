@@ -1,0 +1,29 @@
+# Paper-inspired baseline; old datasets, no split changes.
+size: 768
+epochs: 100
+seed: 42
+detection_root: data/detection/processed/dataset_split_one_class_v4
+classification_root: data/classification/processed/dataset_classification_augmented_v2
+output_root: runs/baseline_v1_768
+batch:
+  yolov5s: 4
+  yolov8s: 4
+  fasterrcnn_vgg16: 2
+  mobilenet_v2: 4
+  resnet50: 2
+  resnet101: 2
+lr:
+  fasterrcnn_vgg16: 0.001
+  mobilenet_v2: 2.0e-05
+  resnet50: 1.0e-05
+  resnet101: 1.0e-05
+workers: 0
+yolov5_repo: third_party/yolov5_baseline
+fasterrcnn_paper_attention: true
+classification_online_augmentation: false
+confidence: 0.25
+inference_confidence: 0.001
+nms_iou: 0.7
+max_detections: 300
+evaluate_test: true
+amp: true

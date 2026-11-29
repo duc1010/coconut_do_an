@@ -5,7 +5,7 @@ Scope: offline computer vision; streaming and RAG guardrails not applicable. Thi
 |---|---|---|
 | 1 | UI/UX | Native web tested by team; retain actual screenshots and feedback/GT tests |
 | 2 | Streaming | N/A (LLM/RAG only) |
-| 3 | Optimization | Opt-in detector FP16 CLI; run paired CUDA trials |
+| 3 | Optimization | Opt-in detector FP16 CLI; paired CUDA trials measured (see final evidence register) |
 | 4 | Benchmark | benchmark/precision_compare.py; runs.csv, summary.csv, environment.json; add independent GT, detection AP/F1 and error analysis |
 | 5 | RAG citations/guardrails | N/A |
 | 6 | CI/CD | workflows; capture successful CI, private registry publication and actual approved deployment |
@@ -14,9 +14,9 @@ Scope: offline computer vision; streaming and RAG guardrails not applicable. Thi
 | 9 | Unit/integration tests | CI test logs; V4 GPU smoke tested locally by operator; retain real full inference evidence |
 | 10 | Load/stress | benchmark/load_matrix.ps1 and locustfile.py; report actual users, RPS, average/p95 latency and failure rate; read-only API scope |
 | 11 | UAT | benchmark/UAT.md, anonymous actual responses and CSAT |
-| 12 | Thesis | final PDF 60–100 pages, six chapters per teacher checklist; verify against FPT template |
+| 12 | Thesis | Final report: verify structure, page count and requirements against actual FPT template and teacher rubric |
 | 13 | Citations/plagiarism | actual institutional plagiarism report and reference audit |
-| 14 | Slides | 20–25 slides, 15–20 minutes |
+| 14 | Slides | Verify presentation length and slide requirements with teacher |
 | 15 | Slide review | font >=18pt, units, limitations, rehearsals |
 | 16 | Repository | README, WEB_LOCAL_DEPLOYMENT.md, configs, API docs, reproducibility instructions |
 | 17 | Artifact storage | add accessible authorized dataset/checkpoint links and SHA-256; no upload of private data without permission |
@@ -51,4 +51,4 @@ Upload recorded MP4, show queued status, completed annotated video (or precomput
 ## Ground-truth detection F1
 Copy benchmark/ground_truth_frames_template.csv and independently label all coconut objects on selected frames, one row per box in original pixel coordinates (1-based frame). For a fully labeled frame with no objects, include one row with four empty coordinates. Then run python benchmark/detection_eval.py --runs <precision runs.csv> --gt <labeled frames.csv>. It writes detection_f1.csv and prints pooled precision/recall/F1 at IoU 0.5, using detector predictions at the same configured confidence. It does not calculate mAP, classification F1, or Re-ID accuracy. Do not use uncorrected model output as ground truth.
 
-V4 Task 3 procedure: [TASK3_RUNBOOK_V4.md](TASK3_RUNBOOK_V4.md). Final-model configuration, infrastructure evidence, occlusion limitations and deferred GHCR/CD status: [REVIEW3_MEASURED_RESULTS.md](REVIEW3_MEASURED_RESULTS.md). Final accuracy benchmark and UAT remain pending.
+V4 Task 3 procedure: [TASK3_RUNBOOK_V4.md](TASK3_RUNBOOK_V4.md). Final-model configuration, infrastructure evidence, occlusion limitations and deferred GHCR/CD status: [REVIEW3_MEASURED_RESULTS.md](REVIEW3_MEASURED_RESULTS.md). Independent accuracy benchmark and verified UAT remain pending. See the Ground Truth batch guide for count evaluation.

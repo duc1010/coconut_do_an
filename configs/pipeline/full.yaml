@@ -1,3 +1,4 @@
+# Historical prototype config; not used by the V4 Web worker. Official profile: web_model.yaml.
 video:
   input: demo/uav.mp4
   output: outputs/result.mp4

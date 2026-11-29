@@ -10,3 +10,5 @@ models
 *.pth
 .env
 **/__pycache__
+research
+legacy
