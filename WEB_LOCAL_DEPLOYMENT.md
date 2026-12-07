@@ -1,5 +1,7 @@
 > Historical deployment guide for the original web branch. For the official V4 configuration and current setup, use [V4 model setup](docs/V4_MODEL_SWITCH.md) and [final evidence register](docs/REVIEW3_MEASURED_RESULTS.md). Do not use historical model settings as final report specifications.
 
+> V4 update (v4-web-010): new jobs retain brown coconut detections and tracks and do not apply the historical brown-color classification override. Other filters and weights remain unchanged. Prior revision results require separate validation.
+
 # CoconutVision — local deployment
 
 Branch feature/web-local-deployment. Original UI and V3 branches preserved. Detection 768, classification 224, Re-ID 0.90. Bunch-context optional. MP4 only. Trusted local single-user scope.

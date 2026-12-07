@@ -181,11 +181,13 @@ def worker_arguments(profile,folder,jid,device):
         "smooth-iou":s["iou"],"interpolate-gap":s["interpolate_gap"]}
     for name,value in options.items():args.extend(["--"+name,str(value)])
     if p["pipeline"]["version"]=="V4":args.extend(["--stable-v4","--target-scope",str(folder/"model_profile.json")])
-    if p["pipeline"]["revision"] in ("v4-web-003","v4-web-004","v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009"):args.append("--strict-v4-filter")
-    if p["pipeline"]["revision"] in ("v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009"):args.append("--scene-reid")
+    if p["pipeline"]["revision"] in ("v4-web-003","v4-web-004","v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009","v4-web-010"):args.append("--strict-v4-filter")
+    if p["pipeline"]["revision"] in ("v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009","v4-web-010"):args.append("--scene-reid")
     if p["pipeline"]["revision"]=="v4-web-006":args.extend(["--deep-similarity","0.8"])
-    if p["pipeline"]["revision"] in ("v4-web-007","v4-web-008","v4-web-009"):args.extend(["--deep-similarity","0.75"])
-    if p["pipeline"]["revision"] in ("v4-web-008","v4-web-009"):args.append("--closeup-filter")
+    if p["pipeline"]["revision"] in ("v4-web-007","v4-web-008","v4-web-009","v4-web-010"):args.extend(["--deep-similarity","0.75"])
+    if p["pipeline"]["revision"] in ("v4-web-008","v4-web-009","v4-web-010"):args.append("--closeup-filter")
+    # Preserve the behavior of already-frozen historical profiles only.
+    if p["pipeline"]["revision"] in ("v4-web-003","v4-web-004","v4-web-005","v4-web-006","v4-web-007","v4-web-008","v4-web-009"):args.append("--legacy-brown-filter")
     if b["enabled"]:args.append("--bunch-context")
     if not q["enabled"]:args.append("--no-quality-filter")
     return args

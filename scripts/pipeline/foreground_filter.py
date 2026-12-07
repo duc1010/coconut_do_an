@@ -52,15 +52,15 @@ def box_evidence(image,rect,detector_size=768):
                 area_fraction=bw*bh/(w*h),aspect=max(bw/bh,bh/bw),ground_like=ground,artificial_color=artificial_color,
                 detector_short_edge=min(bw,bh)*float(detector_size)/max(w,h),sharpness=sharpness,foreground_anchor_edge=0.)
 
-def reject_detection(e,graphics=False):
+def reject_detection(e,graphics=False,legacy_brown_filter=False):
     if graphics and e.get("artificial_color",0.)>=.30 and e["green"]<=.12:return "GRAPHIC_COLOR_DOMINANT"
-    if e["brown"]>=.65 and e["green"]<=.12:return "BROWN_DOMINANT"
+    if legacy_brown_filter and e["brown"]>=.65 and e["green"]<=.12:return "BROWN_DOMINANT"
     if e["aspect"]>5.0:return "EXTREME_ASPECT"
     if e["area_fraction"]>.78 or (e["area_fraction"]>.42 and e["green"]<.25):
         return "OVERSIZED_BOX"
     return ""
 
-def summarize_tracks(rows,evidence):
+def summarize_tracks(rows,evidence,legacy_brown_filter=False):
     grouped=defaultdict(list)
     for r in rows:
         key=(int(r["frame"]),int(r["track_id"]))
@@ -73,7 +73,7 @@ def summarize_tracks(rows,evidence):
         ground=float(np.mean([e["ground_like"] for e in es]))
         brown_votes=float(np.mean([e["brown"]>=.46 and e["green"]<=.16 for e in es]))
         decision="KEEP"
-        if n>=3 and brown_votes>=.67:decision="REJECT_BROWN_TRACK"
+        if legacy_brown_filter and n>=3 and brown_votes>=.67:decision="REJECT_BROWN_TRACK"
         elif n>=3 and ground>=.80:decision="REJECT_GROUND_LIKE_TRACK"
         out[tid]=dict(track_id=tid,observations=n,median_brown=brown,median_green=green,
                       brown_vote_fraction=brown_votes,ground_like_fraction=ground,decision=decision)
@@ -100,13 +100,13 @@ def can_recover(rect,frame,anchors,motion):
     matches.sort(reverse=True)
     return bool(matches and (len(matches)==1 or matches[0][0]-matches[1][0]>=.15))
 
-def foreground_anchor(evidence,confidence_threshold):
+def foreground_anchor(evidence,confidence_threshold,legacy_brown_filter=False):
     """Largest plausible high-confidence foreground proposal, in detector pixels."""
     return max((e["detector_short_edge"] for e,conf in evidence
                 if conf>=max(.65,confidence_threshold) and e["green"]>=.25
                 and e["aspect"]<=2.2 and e["area_fraction"]<=.30
                 and e["detector_short_edge"]>=80
-                and not reject_detection(e,graphics=True)),default=0.)
+                and not reject_detection(e,graphics=True,legacy_brown_filter=legacy_brown_filter)),default=0.)
 
 def reject_distant(e,anchor=0.):
     """Conservative close-up mode: apparent scale and blur, not physical depth."""

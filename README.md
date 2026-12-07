@@ -1,5 +1,7 @@
 # CoconutVision — UAV coconut analysis
 
+> V4 update (v4-web-010): new jobs retain brown coconut detections and tracks and do not apply the historical brown-color classification override. Other filters and weights remain unchanged. Prior revision results require separate validation.
+
 Multi-stage computer vision for offline coconut fruit/flower detection, tracking, classification, Re-ID and approximate harvest planning. See [Task 3 evidence register](docs/TASK3_EVIDENCE.md).
 
 ## Native Windows
