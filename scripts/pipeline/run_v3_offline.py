@@ -635,6 +635,7 @@ def arguments(argv=None):
     p.add_argument("--video",required=True)
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--relaxed-reid",action="store_true")
+    p.add_argument("--balanced-v4",action="store_true")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
     p.add_argument("--scene-reid",action="store_true")
@@ -749,7 +750,7 @@ def main(argv=None):
         if args.stable_v4:
             from scripts.pipeline.stable_tracking import stable_overlay
             motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
-            overlay=stage("bbox_smoothing",lambda:stable_overlay(observed,motion,args.interpolate_gap,args.smooth_strength))
+            overlay=stage("bbox_smoothing",lambda:stable_overlay(observed,motion,args.interpolate_gap,args.smooth_strength,preserve_observed=args.balanced_v4))
         else:
             overlay=stage("bbox_smoothing",lambda:smooth_tracks(observed,args.interpolate_gap,args.smooth_iou,args.smooth_strength))
         write_csv(run/"tracking"/"overlay_tracks.csv",[*TRACK,"overlay_type"],overlay)
@@ -762,18 +763,23 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:
             identity={int(r["local_track_id"]):r["global_id"] for r in read_csv(final/"global_id_mapping.csv")}
-            overlay=stable_overlay([r for r in observed if int(r["track_id"]) in identity],motion,args.interpolate_gap,args.smooth_strength,identity)
+            overlay=stable_overlay([r for r in observed if int(r["track_id"]) in identity],motion,args.interpolate_gap,args.smooth_strength,identity,preserve_observed=args.balanced_v4)
+            if args.balanced_v4:
+                from scripts.pipeline.stable_tracking import recover_overlay_detections
+                accepted_file=run/"tracking"/"accepted_detections.csv"
+                if accepted_file.is_file():
+                    overlay=recover_overlay_detections(overlay,read_csv(accepted_file),motion,observed,identity,args.interpolate_gap)
             from web_backend.target_scope import inside_scope,region_at
             overlay=[r for r in overlay if inside_scope(box_of(r),region_at(args.scope,(int(r["frame"])-1)/max(1,len(frames)-1)),meta["width"],meta["height"])]
             write_csv(run/"tracking"/"overlay_final.csv",[*TRACK,"overlay_type"],overlay)
-        if args.bunch_context:
+        if args.bunch_context or args.balanced_v4:
             from scripts.pipeline.bunch_context import apply_context
-            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight))
+            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight,adaptive=args.balanced_v4))
         from scripts.pipeline.export_global_id_images import export_global_images
         stage("global_id_images",lambda:export_global_images(run))
         stage("render_video",lambda:render(run,frames,meta,overlay,final,stable=args.stable_v4))

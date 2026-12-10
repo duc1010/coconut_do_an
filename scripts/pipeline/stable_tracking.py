@@ -81,7 +81,7 @@ def endpoint_ok(a,b,motion,max_gap=45):
     pa=project(box(a),fr,to,motion)
     return pa is not None and plausible(pa,box(b))
 
-def stable_overlay(rows,motion,max_gap=8,strength=.55,identity=None):
+def stable_overlay(rows,motion,max_gap=8,strength=.55,identity=None,preserve_observed=False):
     """Smooth confirmed observations and bridge only bounded, consistent endpoints."""
     groups=defaultdict(list)
     for r in rows:groups[(identity or {}).get(int(r["track_id"]),int(r["track_id"]))].append(r)
@@ -95,7 +95,13 @@ def stable_overlay(rows,motion,max_gap=8,strength=.55,identity=None):
                 if q is r or abs(int(q["frame"])-fr)>2:continue
                 b=project(box(q),q["frame"],fr,motion)
                 if b is not None and plausible(a,b):neighbors.append(b)
+            raw=a.copy()
             a=(1-strength)*a+strength*np.mean(neighbors,axis=0) if neighbors else a
+            if preserve_observed:
+                # Never shrink or shift away from the real detector bbox.
+                pad=.05*(raw[2:]-raw[:2])
+                a=np.r_[np.maximum(raw[:2]-pad,np.minimum(raw[:2],a[:2])),
+                        np.minimum(raw[2:]+pad,np.maximum(raw[2:],a[2:]))]
             smooth.append(dict(r,**dict(zip(KEYS,map(float,a))),overlay_type="OBSERVED"))
         for i,r in enumerate(smooth):
             out.append(r)
@@ -109,7 +115,77 @@ def stable_overlay(rows,motion,max_gap=8,strength=.55,identity=None):
                 t=j/(gap+1);v=(1-t)*a+t*b
                 out.append(dict(r,frame=fr+j,time_seconds=(1-t)*float(r["time_seconds"])+t*float(q["time_seconds"]),
                      **dict(zip(KEYS,map(float,v))),predicted=True,missed_frames=j,overlay_type="INTERPOLATED"))
+    if preserve_observed:
+        out=prioritize_observed(out,identity)
     return sorted(out,key=lambda r:(int(r["frame"]),int(r["track_id"])))
+
+def prioritize_observed(rows,identity=None):
+    """Real detections win over generated overlays; never delete real boxes.
+    Interpolated boxes are display-only and must not double-cover another
+    observed fruit or appear twice under one Global ID.
+    """
+    by=defaultdict(list)
+    for r in rows:by[int(r["frame"])].append(r)
+    def gid(r):return (identity or {}).get(int(r["track_id"]),int(r["track_id"]))
+    def conflict(a,b):
+        x,y=box(a),box(b)
+        return (gid(a)==gid(b) or iou(x,y)>=.45 or
+                intersection(x,y)/max(1,min(area(x),area(y)))>=.80)
+    kept=[]
+    for fr,seq in sorted(by.items()):
+        real=[r for r in seq if r["overlay_type"]!="INTERPOLATED"]
+        chosen=list(real)
+        for r in sorted((r for r in seq if r["overlay_type"]=="INTERPOLATED"),
+                        key=lambda r:(int(r["missed_frames"]),int(r["track_id"]))):
+            if not any(conflict(r,q) for q in chosen):chosen.append(r)
+        kept.extend(chosen)
+    return kept
+
+def recover_overlay_detections(overlay,accepted,motion,observed,identity,max_gap=20):
+    """Recover unassigned real detections for display only inside bounded
+    gaps of a known identity; never create a new ID or classification crop.
+    """
+    by=defaultdict(list)
+    for r in accepted:by[int(r["frame"])].append(r)
+    real=defaultdict(list)
+    for r in overlay:
+        if r["overlay_type"]!="INTERPOLATED":real[int(r["frame"])].append(r)
+    groups=defaultdict(list)
+    for r in observed:
+        tid=int(r["track_id"])
+        if tid in identity:groups[identity[tid]].append(r)
+    proposals=defaultdict(list)
+    for gid,seq in groups.items():
+        seq.sort(key=lambda r:int(r["frame"]))
+        for a,b in zip(seq,seq[1:]):
+            fr,to=int(a["frame"]),int(b["frame"])
+            if not 1<to-fr<=max_gap+1 or not endpoint_ok(a,b,motion,max_gap+1):continue
+            for f in range(fr+1,to):
+                x=project(box(a),fr,f,motion);y=project(box(b),to,f,motion)
+                if x is None or y is None:continue
+                t=(f-fr)/(to-fr)
+                pred=(1-t)*x+t*y
+                for k,d in enumerate(by[f]):
+                    rect=box(d)
+                    if any(iou(rect,box(q))>=.35 or
+                           intersection(rect,box(q))/max(1,min(area(rect),area(box(q))))>=.75
+                           for q in real[f]):continue
+                    score=iou(pred,rect)
+                    if score>=.50:
+                        r=dict(a,frame=f,time_seconds=(1-t)*float(a["time_seconds"])+t*float(b["time_seconds"]),
+                            **dict(zip(KEYS,map(float,rect))),predicted=True,missed_frames=f-fr,overlay_type="INTERPOLATED")
+                        proposals[f].append((score,gid,k,r))
+    recovered=[]
+    for f,seq in proposals.items():
+        used_g=set();used_d=set()
+        for score,gid,k,r in sorted(seq,key=lambda z:-z[0]):
+            if gid in used_g or k in used_d:continue
+            if any(g!=gid and other_k==k and s>=score-.08 for s,g,other_k,_ in seq):continue
+            recovered.append(r);used_g.add(gid);used_d.add(k)
+    replacement={(int(r["frame"]),identity[int(r["track_id"])]) for r in recovered}
+    out=[r for r in overlay if r["overlay_type"]!="INTERPOLATED" or
+         (int(r["frame"]),identity[int(r["track_id"])]) not in replacement]
+    return sorted(prioritize_observed(out+recovered,identity),key=lambda r:(int(r["frame"]),int(r["track_id"])))
 
 def filter_tracks(rows,confidence):
     by=defaultdict(list)

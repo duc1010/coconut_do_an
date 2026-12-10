@@ -1,6 +1,6 @@
 # Ground Truth video — real Web product batch evaluation
 
-Use the running local Docker application (v4-web-011). From repo root:
+Use the running local Docker application (v4-web-012). From repo root:
 
     python benchmark/ground_truth_web_batch.py --list
     python benchmark/ground_truth_web_batch.py
@@ -18,3 +18,5 @@ Root outputs: V4_batch_results.csv and V4_count_metrics.json. Per-video output: 
 After each verified completed job (including saved jobs on resume), compress only raw/detection/annotated preview JPEGs to quality 45, preserving pixel dimensions and paths. Original MP4, rendered MP4, crops, Global ID gallery, CSV/JSON/logs and DB are unchanged. Web frame inspection remains available, but preview detail is lossy. A marker prevents repeated compression on normal resume; per-job bytes saved are recorded. A new job still needs enough temporary disk space to finish before compaction, so the 5 GiB safety floor remains. No automatic deletion of history or inputs. This option changes storage only, not AI results or timing recorded during inference. Keep original inputs for full-resolution evidence.
 
 For a new revision, preserve old per-video V4_output folders and old root CSV/JSON before resubmitting. v4-web-011 requires its own evaluation; old jobs remain in Web History.
+
+Use separate output folders and new Web jobs for 012; old History remains unchanged. Adaptive maturity context is part of 012, not the optional legacy toggle.

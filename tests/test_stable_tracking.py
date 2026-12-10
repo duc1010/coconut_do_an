@@ -82,3 +82,44 @@ class V4Tests(unittest.TestCase):
         preds={1:[{"prob":np.array([0.,.502425,.497575])}]}
         self.assertEqual(global_vote(preds,{1},3,.60)[2],"INSUFFICIENT_CROPS")
         self.assertEqual(global_vote(preds,{1},1,0.)[1:3],("mature_coconut","CONFIRMED"))
+
+    def test_balanced_identity_fuses_deep_and_prefers_continuity(self):
+        f={i:np.array([1.,0.]) for i in (1,2,3)}
+        obs={1:{1,2},2:{4,5},3:{4,5}}
+        means={i:np.array([0.,.8,.2]) for i in f}
+        deep={1:np.array([1.,0.]),2:np.array([1.,0.]),3:np.array([0.,1.])}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:(i,j)==(1,2),deep,balanced=True)
+        self.assertEqual(d.find(1),d.find(2))
+        self.assertNotEqual(d.find(1),d.find(3))
+
+    def test_balanced_identity_no_covisible_merge(self):
+        f={i:np.array([1.,0.]) for i in (1,2)}
+        means={i:np.array([0.,.8,.2]) for i in f}
+        d,p,*_=automatic_groups(f,{1:{1,2},2:{2,3}},means,.75,lambda i,j:True,f,balanced=True)
+        self.assertEqual(len(d.member),2)
+        self.assertEqual(p[0]["decision"],"BLOCKED_SAME_FRAME")
+
+    def test_preserve_detector_box_and_suppress_ghost(self):
+        from scripts.pipeline.stable_tracking import prioritize_observed
+        m=motion(8)
+        rs=[row(1,1,10),row(2,1,8),row(3,1,14)]
+        result=stable_overlay(rs,m,8,.55,preserve_observed=True)
+        for r,q in zip(rs,result):
+            self.assertLessEqual(q["x1"],r["x1"])
+            self.assertGreaterEqual(q["x2"],r["x2"])
+        a=dict(row(3,1,10),overlay_type="OBSERVED")
+        ghost=dict(row(3,2,11),overlay_type="INTERPOLATED",missed_frames=1,predicted=True)
+        self.assertEqual(prioritize_observed([a,ghost]),[a])
+
+    def test_adaptive_context_weak_outlier_only(self):
+        from scripts.pipeline.bunch_context import refine
+        def inv(g,m,y):
+            return dict(global_id=g,final_class="mature_coconut" if m>y else "young_coconut",status="CONFIRMED",num_crops=12,prob_coconut_flower=0.,prob_mature_coconut=m,prob_young_coconut=y,class_confidence=max(m,y))
+        rows=[inv("A",.92,.08),inv("B",.90,.10),inv("C",.40,.60)]
+        pairs={k:dict(candidate_neighbor=True,broad_neighbor=True) for k in (("A","B"),("A","C"),("B","C"))}
+        refined,audit=refine(rows,pairs,0.,1,.45,adaptive=True)
+        self.assertEqual(refined[2]["final_class"],"mature_coconut")
+        self.assertEqual(refined[2]["status"],"CONFIRMED_CONTEXT")
+        rows[2]=inv("C",.08,.92)
+        refined,audit=refine(rows,pairs,0.,1,.45,adaptive=True)
+        self.assertEqual(refined[2]["final_class"],"young_coconut")
