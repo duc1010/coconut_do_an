@@ -201,19 +201,88 @@ def bunch_consensus(inventory,pairs,observed,mapping):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False):
+def force_bunch_majority(inventory,pairs,observed,mapping):
+    """Aggressive local majority override, using real observations only.
+
+    A minority fruit may be small or partially hidden. It need not have a
+    comparable bbox size or low classifier confidence. Require two distinct
+    mutually close supporting fruit and joint observed frames. No recursive
+    relabeling, no identity merge, no whole-tree or flower override.
+    """
+    original={r["global_id"]:dict(r) for r in inventory}
+    result={g:dict(r) for g,r in original.items()}
+    frames=defaultdict(dict)
+    for r in observed:
+        if str(r["predicted"]).lower()!="false" or int(r["missed_frames"])!=0:continue
+        gid=mapping.get(int(r["track_id"]))
+        rect=box(r)
+        if gid in original and rect is not None:frames[gid][int(r["frame"])]=rect
+    eligible={g for g,r in original.items() if r["final_class"] in FRUITS
+              and float(r["prob_coconut_flower"])<=.20}
+    def near(a,b):
+        aw,ah=a[2]-a[0],a[3]-a[1]
+        bw,bh=b[2]-b[0],b[3]-b[1]
+        scale=max(math.sqrt(aw*ah),math.sqrt(bw*bh))
+        dist=math.hypot((a[0]+a[2]-b[0]-b[2])/2,(a[1]+a[3]-b[1]-b[3])/2)
+        return dist<=1.65*scale and geometry(a,b)[2]<=.70
+    evidence=defaultdict(set)
+    for a,b in combinations(sorted(eligible),2):
+        shared=frames[a].keys()&frames[b].keys()
+        close={fr for fr in shared if near(frames[a][fr],frames[b][fr])}
+        if len(close)>=2 and len(close)>=.60*len(shared):
+            evidence[a,b]=close
+    def edge(a,b):return evidence.get(tuple(sorted((a,b))),set())
+    audit=[]
+    for g,r in original.items():
+        current=r["final_class"]
+        proposed=""
+        support=[]
+        reason="FLOWER_GUARD" if g not in eligible else "BUNCH_EVIDENCE_INSUFFICIENT"
+        if g in eligible:
+            neighbors=sorted(h for h in eligible if h!=g and edge(g,h))
+            # Include the target's original vote; do not use any new labels.
+            counts=Counter(original[h]["final_class"] for h in [g,*neighbors])
+            proposed,n=counts.most_common(1)[0]
+            if n*2<=len(neighbors)+1:
+                reason="BUNCH_TIE_PRESERVED"
+            elif proposed==current:
+                reason="BUNCH_MAJORITY_AGREES"
+            else:
+                anchors=[h for h in neighbors if original[h]["final_class"]==proposed]
+                # Pair of supporters must be close to each other AND to the
+                # target in the same actual frames, not just at different times.
+                valid=[(a,b) for a,b in combinations(anchors,2)
+                       if len(edge(g,a)&edge(g,b)&edge(a,b))>=2]
+                support=sorted({h for ab in valid for h in ab})
+                if valid:
+                    # Rule-based override: retain the original model scores,
+                    # show the original score of the chosen class, not 100%.
+                    result[g].update(final_class=proposed,status="CONFIRMED_CONTEXT",
+                                     class_confidence=float(r["prob_"+proposed]))
+                    reason="CONTEXT_ASSISTED"
+                else:
+                    reason="BUNCH_NO_JOINT_SUPPORT"
+        audit.append(dict(global_id=g,before_class=current,before_status=r["status"],
+            after_class=result[g]["final_class"],after_status=result[g]["status"],
+            proposed_class=proposed,support_ids="|".join(support),
+            nearby_anchor_ids="|".join(support),reason=reason,bunch_id=""))
+    return list(result.values()),audit
+
+
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
     pairs=neighbor_pairs(observed,mapping)
-    if consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
+    if force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping)
+    elif consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
     else:refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight,adaptive=adaptive)
     pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",
         "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor","compact_fraction"]
     audit_fields=["global_id","before_class","before_status","after_class","after_status",
                   "proposed_class","support_ids","nearby_anchor_ids","reason"]
-    if consensus:audit_fields.append("bunch_id")
+    if consensus or force_majority:audit_fields.append("bunch_id")
     write(out/"bunch_context_pairs.csv",pair_fields,pairs.values())
     write(out/"bunch_context_audit.csv",audit_fields,audit)
     for fname in ("global_inventory.csv","yield_summary.csv","yield_summary.json"):
@@ -234,8 +303,9 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
         bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
-        adaptive_maturity_context=adaptive,bunch_consensus=consensus,
+        adaptive_maturity_context=adaptive,bunch_consensus=consensus,force_bunch_majority=force_majority,
         method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
+    if force_majority:summary["method_note"]+=" Majority-overridden labels retain original classifier probabilities and selected-class score; no calibrated confidence implied."
     tmp=out/"yield_summary_context.tmp"
     write(tmp,list(summary),[summary])
     tmp.replace(out/"yield_summary.csv")

@@ -59,6 +59,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--balanced-v4",args)
         self.assertIn("--fast-runtime",args)
         self.assertIn("--scene-consensus",args)
+        self.assertIn("--force-bunch-majority",args)
+        self.assertNotIn("--force-bunch-majority",old_args)
         self.assertNotIn("--scene-consensus",old_args)
         self.assertEqual(args[args.index("--detect-batch")+1],"8")
         self.assertEqual(args[args.index("--cls-batch")+1],"4")

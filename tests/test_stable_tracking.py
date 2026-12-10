@@ -148,3 +148,36 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(refined[2]["final_class"],"mature_coconut")
         self.assertEqual(refined[3]["final_class"],"young_coconut")
         self.assertEqual(len(refined),4)
+
+    def test_forced_bunch_majority_overrides_high_score_small_fruit(self):
+        from scripts.pipeline.bunch_context import force_bunch_majority
+        def inv(g,m,y):
+            return dict(global_id=g,final_class="mature_coconut" if m>y else "young_coconut",status="CONFIRMED",num_crops=12,prob_coconut_flower=0.,prob_mature_coconut=m,prob_young_coconut=y,class_confidence=max(m,y))
+        items=[inv("A",.55,.45),inv("B",.56,.44),inv("C",.01,.99),inv("D",.01,.99)]
+        mapping={1:"A",2:"B",3:"C",4:"D"}
+        obs=[]
+        for fr in range(1,4):
+            obs.extend([row(fr,1,10),row(fr,2,31),row(fr,3,23)|{"x2":30,"y1":30,"y2":37},row(fr,4,150)])
+        refined,audit=force_bunch_majority(items,{},obs,mapping)
+        self.assertEqual(refined[2]["final_class"],"mature_coconut")
+        self.assertEqual(refined[2]["prob_young_coconut"],.99)
+        self.assertEqual(refined[2]["class_confidence"],.01)
+        self.assertEqual(refined[3]["final_class"],"young_coconut")
+        self.assertEqual(audit[2]["reason"],"CONTEXT_ASSISTED")
+
+    def test_forced_majority_ignores_interpolation_and_ties(self):
+        from scripts.pipeline.bunch_context import force_bunch_majority
+        def inv(g,m,y):
+            return dict(global_id=g,final_class="mature_coconut" if m>y else "young_coconut",status="CONFIRMED",num_crops=3,prob_coconut_flower=0.,prob_mature_coconut=m,prob_young_coconut=y,class_confidence=max(m,y))
+        items=[inv("A",.9,.1),inv("B",.9,.1),inv("C",.1,.9),inv("D",.1,.9)]
+        mapping={1:"A",2:"B",3:"C",4:"D"}
+        obs=[]
+        for fr in range(1,4):
+            obs.extend([row(fr,1,10),row(fr,2,31),row(fr,3,10)|{"y1":31,"y2":51},row(fr,4,31)|{"y1":31,"y2":51}])
+        refined,_=force_bunch_majority(items,{},obs,mapping)
+        self.assertEqual([r["final_class"] for r in refined],[r["final_class"] for r in items])
+        obs=[r for r in obs if r["track_id"]!=4]
+        for r in obs:
+            if r["track_id"]==3:r.update(predicted=True,missed_frames=1)
+        refined,_=force_bunch_majority(items[:3],{},obs,mapping)
+        self.assertEqual(refined[2]["final_class"],"young_coconut")
