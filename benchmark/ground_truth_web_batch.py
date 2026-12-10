@@ -77,13 +77,15 @@ def get(session, path):
 def expected_profile(session):
     data = get(session, "/api/model-profile")
     p = data["profile"]
-    if (p["pipeline"]["revision"] != "v4-web-010"
+    if (p["pipeline"]["revision"] != "v4-web-011"
         or p["detection"]["model"] != "yolov8s_refined"
         or p["classification"]["model"] != "mobilenet_v2"
         or p["detection"]["image_size"] != 768
         or p["classification"]["image_size"] != 768
         or p["detection"]["confidence"] != .35
         or p["reid"]["similarity_threshold"] != .75
+        or p["reid"]["min_crops"] != 1
+        or p["reid"]["class_threshold"] != 0.0
         or p["bunch_context"]["enabled"]):
         raise RuntimeError("Unexpected Web model profile; refusing to mix configurations")
     hashes = {k: sha256(ROOT / p[k]["weights"]) for k in ("detection", "classification")}

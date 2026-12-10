@@ -2,7 +2,7 @@
 # New revision preserves old checkpoint paths for historical job profiles.
 pipeline:
   version: V4
-  revision: v4-web-010
+  revision: v4-web-011
 detection:
   model: yolov8s_refined
   weights: models/detection/yolov8s_refined_best.pt
@@ -23,8 +23,8 @@ tracking:
   nn_budget: 100
 reid:
   similarity_threshold: 0.75
-  min_crops: 3
-  class_threshold: 0.60
+  min_crops: 1
+  class_threshold: 0.0
 bunch_context:
   enabled: false
   context_weight: 0.45

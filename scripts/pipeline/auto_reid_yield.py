@@ -44,7 +44,7 @@ def strong_conflict(means, a, b, minimum_confidence=.85):
             float(pb.max()) >= minimum_confidence)
 
 
-def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None, deep_threshold=.82):
+def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None, deep_threshold=.82, relaxed=False):
     """Return merged groups, ALL high-similarity edges and reason-coded decisions.
 
     Full pairwise association, no top-250 clipping. Keeps a conservative
@@ -66,7 +66,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
     # Reject close competing candidates when both are temporally plausible,
     # but overlap one another: cannot both be the same fruit.
     plausible_edges={}
-    if spatial is not None and deep is not None:
+    if not relaxed and spatial is not None and deep is not None:
         for score,a,b in high_edges:
             if overlap(spans[a],spans[b]) or strong_conflict(means,a,b):continue
             i,j=sorted((a,b),key=lambda t:spans[t][0])
@@ -82,18 +82,23 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
             result = "ALREADY_SAME_GLOBAL_ID"
         else:
             ma, mb = dsu.member[pa], dsu.member[pb]
-            incompatible_time = any(overlap(spans[i], spans[j]) for i in ma for j in mb)
-            incompatible_class = any(strong_conflict(means, i, j) for i in ma for j in mb)
-            too_different = any(float(sims[idx[i], idx[j]]) < threshold - 1e-8
+            # New mode: actual observed frame intersection, including all
+            # members of both groups. Interleaved non-overlapping observations
+            # are allowed. The edge's appearance threshold still applies.
+            incompatible_time = any(
+                bool(observed[i] & observed[j]) if relaxed else overlap(spans[i], spans[j])
+                for i in ma for j in mb)
+            incompatible_class = not relaxed and any(strong_conflict(means, i, j) for i in ma for j in mb)
+            too_different = not relaxed and any(float(sims[idx[i], idx[j]]) < threshold - 1e-8
                                 for i in ma for j in mb)
             ordered=sorted(ma|mb,key=lambda t:spans[t][0])
-            spatial_conflict=spatial is not None and any(not spatial(i,j) for i,j in zip(ordered,ordered[1:]))
-            deep_conflict=deep is not None and any(i not in deep or j not in deep or float(deep[i]@deep[j])<deep_threshold for i in ma for j in mb)
+            spatial_conflict=not relaxed and spatial is not None and any(not spatial(i,j) for i,j in zip(ordered,ordered[1:]))
+            deep_conflict=not relaxed and deep is not None and any(i not in deep or j not in deep or float(deep[i]@deep[j])<deep_threshold for i in ma for j in mb)
             if incompatible_time:
-                result = "BLOCKED_TEMPORAL_OVERLAP"
+                result = "BLOCKED_SAME_FRAME" if relaxed else "BLOCKED_TEMPORAL_OVERLAP"
             elif incompatible_class:
                 result = "BLOCKED_CLASS_CONFLICT"
-            elif ambiguous(a,b,score) or ambiguous(b,a,score):
+            elif not relaxed and (ambiguous(a,b,score) or ambiguous(b,a,score)):
                 result = "BLOCKED_AMBIGUOUS_MATCH"
             elif spatial_conflict:
                 result = "BLOCKED_SPATIAL_MOTION"
@@ -102,7 +107,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
             elif too_different:
                 result = "BLOCKED_GROUP_SIMILARITY"
             else:
-                outcome = dsu.merge(a, b, observed)
+                outcome = dsu.merge(a, b, observed, same_frame_only=relaxed)
                 if outcome != "MERGED":
                     raise RuntimeError(f"Unexpected merge result for {a},{b}: {outcome}")
                 result = "AUTO_MERGED"
@@ -114,7 +119,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
             "first_frame_a": spans[a][0], "last_frame_a": spans[a][1],
             "first_frame_b": spans[b][0], "last_frame_b": spans[b][1],
             "crop_a": "", "crop_b": "", "decision": result,
-            "reason": "HSV_edge_deep_motion_and_ambiguity_guards" if spatial is not None else "cosine_similarity_threshold_automatic_with_group_constraints",
+            "reason": "cosine_threshold_and_observed_same_frame_only" if relaxed else ("HSV_edge_deep_motion_and_ambiguity_guards" if spatial is not None else "cosine_similarity_threshold_automatic_with_group_constraints"),
         })
     return dsu, decisions, status_counts, sims, ids
 
@@ -158,7 +163,8 @@ def run_auto(args):
     means = class_means(preds)
     spatial=deep=None
     revisit=None
-    if getattr(args,"stable_v4",False):
+    relaxed = getattr(args,"relaxed_reid",False)
+    if getattr(args,"stable_v4",False) and not relaxed:
         from collections import defaultdict
         from scripts.pipeline.stable_tracking import endpoint_ok
         from .global_reid_yield import read_csv,normalize
@@ -176,7 +182,7 @@ def run_auto(args):
             vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
         deep={k:normalize(np.mean(v,axis=0)) for k,v in vectors.items() if len(v)>=3}
     dsu, pairs, totals, sim_matrix, ids = automatic_groups(
-        feats, observed, means, args.min_similarity,spatial,deep,getattr(args,'deep_similarity',.82))
+        feats, observed, means, args.min_similarity,spatial,deep,getattr(args,'deep_similarity',.82),relaxed=relaxed)
     # Tracklets with no usable appearance descriptor remain separate Global IDs.
     groups = [set(x) for x in dsu.member.values()]
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
@@ -216,6 +222,9 @@ def run_auto(args):
             mapping.append({"local_track_id": tid, "global_id": gid,
                             "merged_track_count": len(group)})
         obs, label, status, p = global_vote(preds, members, args.min_crops, args.class_threshold)
+        if relaxed and status == "CONFIRMED" and float(np.max(p)) < .60:
+            # Keep the winning label and retain an explicit low-score audit flag.
+            status = "CONFIRMED_LOW_CONFIDENCE"
         if any(t not in feats for t in members):
             # Low-appearance coverage is flagged separately, but classification
             # can still vote if enough crops exist.
@@ -269,7 +278,7 @@ def run_auto(args):
     yield_row = {
         'video_run': run.name,
         'status': 'AUTO_HEURISTIC_NOT_GT_VALIDATED',
-        'reid_similarity_method': 'HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation',
+        'reid_similarity_method': 'cosine_HSV_edge_observed_same_frame_guard' if relaxed else ('HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation'),
         'reid_similarity_threshold': args.min_similarity,
         'local_track_ids_classified': len(preds),
         'global_ids_classified': len(groups),
@@ -302,14 +311,17 @@ def run_auto(args):
         'scene_verified_pairs': sum(e['verified'] for e in revisit.audit.values()) if revisit is not None else 0,
         'all_high_similarity_pairs_evaluated': len(pairs),
         'count_by_pair_result': dict(totals),
-        'grouping': 'complete_link_with_motion_and_deep_gates' if spatial is not None else 'greedy_descending_complete_link_with_nonoverlap_and_class_guards',
+        'grouping': 'greedy_similarity_edges_with_observed_same_frame_guard' if relaxed else ('complete_link_with_motion_and_deep_gates' if spatial is not None else 'greedy_descending_complete_link_with_nonoverlap_and_class_guards'),
+        'relaxed_reid': relaxed,
+        'classification_threshold': args.class_threshold,
+        'classification_min_crops': args.min_crops,
         'manual_review_required': False,
         'source_files_modified': False,
         'appearance_model': 'HSV_edge_plus_'+getattr(args,'cls_model','resnet101')+'_classifier_features' if spatial is not None else 'nonlearned_HSV_edge_features',
         'limitations': [
             'Cosine descriptor similarity is NOT a probability of same physical fruit',
             'False merges and missed merges remain possible',
-            'Video-wide frame interval conflicts may prevent some legitimate matches',
+            ('Relaxed similarity chains may merge distinct fruit never co-visible; low-score argmax is not verified' if relaxed else 'Video-wide frame interval conflicts may prevent some legitimate matches'),
             'Counts require comparison against manually annotated unique fruits for validation',
             'Harvest time windows are user planning assumptions, not a validated growth model',
         ],
@@ -337,6 +349,7 @@ def main():
     p.add_argument('--max-embed-crops', type=int, default=8)
     p.add_argument('--allow-legacy-crops', action='store_true')
     p.add_argument('--stable-v4', action='store_true')
+    p.add_argument('--relaxed-reid', action='store_true', help='Similarity edges; only actual co-visible observations block group merges')
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--legacy-brown-filter', action='store_true', help='Historical profiles only')

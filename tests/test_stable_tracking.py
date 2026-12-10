@@ -52,3 +52,33 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(p[0]["decision"],"BLOCKED_DEEP_FEATURE")
         d,p,*_=automatic_groups(f,obs,means,.9,lambda i,j:True,f)
         self.assertEqual(len(d.member),1)
+
+    def test_relaxed_reid_actual_frame_intersection(self):
+        f={i:np.array([1.,0.]) for i in (1,2,3)}
+        obs={1:{1,3},2:{2,4},3:{4,5}}
+        means={1:np.array([0.,1.,0.]),2:np.array([0.,0.,1.]),3:np.array([0.,1.,0.])}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:False,{},relaxed=True)
+        self.assertEqual(len(d.member),2)
+        self.assertEqual(d.find(1),d.find(2))
+        self.assertNotEqual(d.find(2),d.find(3))
+        self.assertIn("BLOCKED_SAME_FRAME",[x["decision"] for x in p])
+        for members in d.member.values():
+            seen=set()
+            for tid in members:
+                self.assertFalse(seen & obs[tid])
+                seen |= obs[tid]
+
+    def test_relaxed_reid_chain_and_similarity_floor(self):
+        f={i:np.array([np.cos(a),np.sin(a)]) for i,a in enumerate(np.deg2rad([0,35,70,180]),1)}
+        obs={i:{i} for i in f}
+        means={i:np.array([0.,1.,0.]) for i in f}
+        d,p,*_=automatic_groups(f,obs,means,.75,relaxed=True)
+        self.assertEqual(d.find(1),d.find(3))
+        self.assertNotEqual(d.find(1),d.find(4))
+        self.assertEqual(len(d.member),2)
+
+    def test_argmax_vote_without_rejection(self):
+        from scripts.pipeline.global_reid_yield import global_vote
+        preds={1:[{"prob":np.array([0.,.502425,.497575])}]}
+        self.assertEqual(global_vote(preds,{1},3,.60)[2],"INSUFFICIENT_CROPS")
+        self.assertEqual(global_vote(preds,{1},1,0.)[1:3],("mature_coconut","CONFIRMED"))
