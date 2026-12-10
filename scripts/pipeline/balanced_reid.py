@@ -18,7 +18,7 @@ def continuity(a,b,motion):
     projected=project(box(x),fr,to,motion)
     return projected is not None and iou(projected,box(y))>=.55
 
-def associate(features,observed,means,threshold,spatial=None,deep=None):
+def associate(features,observed,means,threshold,spatial=None,deep=None,background=None):
     """Fused cosine ranks candidates; local continuity rescues appearance drift.
     Exact frame overlap is always forbidden. Avoid distant ambiguous or weak
     transitive chains; no blanket time-span, class-stage or motion veto.
@@ -55,9 +55,14 @@ def associate(features,observed,means,threshold,spatial=None,deep=None):
         pa,pb=means[a],means[b]
         return ((pa[0]>=.85 and pb[0]<=.10 and max(pb[1:])>=.85)
                 or (pb[0]>=.85 and pa[0]<=.10 and max(pa[1:])>=.85))
+    verified={}
+    if background is not None:
+        for link,score,a,b in edges:
+            if not (observed[a]&observed[b]):
+                verified[a,b]=bool(background(a,b,link))
     neighbors={}
     for link,score,a,b in edges:
-        if observed[a]&observed[b]:continue
+        if observed[a]&observed[b] or (background is not None and not verified.get((a,b),False)):continue
         neighbors.setdefault(a,[]).append((b,link,score))
         neighbors.setdefault(b,[]).append((a,link,score))
     def ambiguous(a,b,link,score):
@@ -75,6 +80,8 @@ def associate(features,observed,means,threshold,spatial=None,deep=None):
             cross=[(i,j) for i in ma for j in mb]
             if any(observed[i]&observed[j] for i,j in cross):
                 result="BLOCKED_SAME_FRAME"
+            elif background is not None and not verified.get((a,b),False):
+                result="BLOCKED_UNVERIFIED_BACKGROUND"
             elif any(flower_conflict(i,j) for i,j in cross):
                 result="BLOCKED_FLOWER_FRUIT_CONFLICT"
             elif ambiguous(a,b,link,score) or ambiguous(b,a,link,score):
@@ -92,5 +99,5 @@ def associate(features,observed,means,threshold,spatial=None,deep=None):
             first_frame_a=min(observed[a]),last_frame_a=max(observed[a]),
             first_frame_b=min(observed[b]),last_frame_b=max(observed[b]),
             crop_a="",crop_b="",decision=result,
-            reason="local_motion_continuity" if link else "fused_appearance"))
+            reason=("background_verified" if verified.get((a,b),False) else "background_not_verified") if background is not None else ("local_motion_continuity" if link else "fused_appearance")))
     return dsu,decisions,totals,sims,ids

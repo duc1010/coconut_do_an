@@ -75,7 +75,8 @@ def neighbor_pairs(observed,mapping,minimum_frames=5):
             median_normalized_distance=round(med,6),distance_mad=round(mad,6),
             similar_size_near_fraction=round(near,6),broad_near_fraction=round(broad,6),
             candidate_neighbor=len(vals)>=minimum_frames and near>=.8 and mad<=.35,
-            broad_neighbor=len(vals)>=minimum_frames and broad>=.6)
+            broad_neighbor=len(vals)>=minimum_frames and broad>=.6,
+            compact_fraction=round(sum(d<=1.65 and ratio>=.55 and overlap<=.35 for d,ratio,overlap in vals)/len(vals),6))
     return pairs
 
 
@@ -145,17 +146,74 @@ def refine(inventory,pairs,class_threshold=.60,min_crops=3,context_weight=.45,ad
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False):
+def bunch_consensus(inventory,pairs,observed,mapping):
+    """Compact co-visible fruit cliques; not a trained bunch detector."""
+    original={r["global_id"]:dict(r) for r in inventory}
+    result={g:dict(r) for g,r in original.items()}
+    frames=defaultdict(set)
+    for r in observed:
+        if str(r["predicted"]).lower()=="false" and int(r["missed_frames"])==0:
+            gid=mapping.get(int(r["track_id"]))
+            if gid:frames[gid].add(int(r["frame"]))
+    eligible={g for g,r in original.items() if r["final_class"] in FRUITS
+              and float(r["prob_coconut_flower"])<=.20 and frames[g]}
+    groups=[{g} for g in sorted(eligible)]
+    def edge(a,b):
+        p=pairs.get(tuple(sorted((a,b))),{})
+        return p.get("co_visible_frames",0)>=5 and p.get("compact_fraction",0)>=.80 and p.get("distance_mad",1)<=.35
+    def can_join(a,b):
+        return (all(edge(x,y) for x in a for y in b) and
+                len(set.intersection(*(frames[g] for g in a|b)))>=5)
+    # Complete-link compactness: do not join separate clusters via one bridge.
+    while True:
+        best=None
+        for i,a in enumerate(groups):
+            for j in range(i+1,len(groups)):
+                b=groups[j]
+                if not can_join(a,b):continue
+                dist=max(pairs[tuple(sorted((x,y)))]["median_normalized_distance"] for x in a for y in b)
+                cand=(dist,i,j)
+                if best is None or cand<best:best=cand
+        if best is None:break
+        _,i,j=best
+        groups[i]|=groups[j]
+        groups.pop(j)
+    by_id={}
+    for number,group in enumerate(groups,1):
+        counts=Counter(original[g]["final_class"] for g in sorted(group))
+        proposed,n=counts.most_common(1)[0]
+        probs={c:sum(float(original[g]["prob_"+c]) for g in sorted(group))/len(group) for c in CLASSES}
+        ok=len(group)>=3 and n*3>=len(group)*2 and max(probs,key=probs.get)==proposed and probs[proposed]>=.55
+        for g in group:
+            by_id[g]=(f"B{number:05d}",sorted(group),proposed,ok)
+            if ok and original[g]["final_class"]!=proposed:
+                result[g].update({"prob_"+c:round(probs[c],6) for c in CLASSES})
+                result[g].update(final_class=proposed,status="CONFIRMED_CONTEXT",class_confidence=round(probs[proposed],6))
+    audit=[]
+    for g,r in original.items():
+        bid,group,proposed,ok=by_id.get(g,("",[],"",False))
+        reason=("CONTEXT_ASSISTED" if result[g]["final_class"]!=r["final_class"] else
+                "BUNCH_CONSENSUS_AGREES" if ok else "BUNCH_EVIDENCE_INSUFFICIENT" if g in eligible else "FLOWER_GUARD")
+        audit.append(dict(global_id=g,before_class=r["final_class"],before_status=r["status"],
+            after_class=result[g]["final_class"],after_status=result[g]["status"],proposed_class=proposed,
+            support_ids="|".join(x for x in group if x!=g),nearby_anchor_ids="|".join(x for x in group if x!=g),
+            reason=reason,bunch_id=bid))
+    return list(result.values()),audit
+
+
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
     pairs=neighbor_pairs(observed,mapping)
-    refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight,adaptive=adaptive)
+    if consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
+    else:refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight,adaptive=adaptive)
     pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",
-        "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor"]
+        "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor","compact_fraction"]
     audit_fields=["global_id","before_class","before_status","after_class","after_status",
                   "proposed_class","support_ids","nearby_anchor_ids","reason"]
+    if consensus:audit_fields.append("bunch_id")
     write(out/"bunch_context_pairs.csv",pair_fields,pairs.values())
     write(out/"bunch_context_audit.csv",audit_fields,audit)
     for fname in ("global_inventory.csv","yield_summary.csv","yield_summary.json"):
@@ -176,7 +234,7 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
         bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
-        adaptive_maturity_context=adaptive,
+        adaptive_maturity_context=adaptive,bunch_consensus=consensus,
         method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
     tmp=out/"yield_summary_context.tmp"
     write(tmp,list(summary),[summary])

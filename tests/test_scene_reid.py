@@ -48,3 +48,11 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p[0]["decision"],"AUTO_MERGED")
         groups,p,*_=automatic_groups(f,{1:{1,2},2:{2,3}},means,.75,lambda i,j:True,f,.75)
         self.assertEqual(p[0]["decision"],"BLOCKED_TEMPORAL_OVERLAP")
+
+    def test_background_geometry_rejects_interior_only_matches(self):
+        a=[40,40,60,60];b=[50,45,70,65]
+        m=np.array([[1.,0,10],[0,1.,5],[0,0,1.]])
+        x=np.array([[i,j] for i in range(42,60,3) for j in range(42,60,3)],dtype=np.float32)
+        self.assertFalse(verify_geometry(a,b,m,x,x+[10,5],background_only=True))
+        x=np.array([[i,j] for i in range(15,100,10) for j in range(15,100,10)],dtype=np.float32)
+        self.assertTrue(verify_geometry(a,b,m,x,x+[10,5],background_only=True))

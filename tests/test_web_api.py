@@ -58,6 +58,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--closeup-filter",args)
         self.assertIn("--balanced-v4",args)
         self.assertIn("--fast-runtime",args)
+        self.assertIn("--scene-consensus",args)
+        self.assertNotIn("--scene-consensus",old_args)
         self.assertEqual(args[args.index("--detect-batch")+1],"8")
         self.assertEqual(args[args.index("--cls-batch")+1],"4")
         self.assertNotIn("--fast-runtime",old_args)

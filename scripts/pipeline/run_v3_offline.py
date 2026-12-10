@@ -669,6 +669,7 @@ def arguments(argv=None):
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--relaxed-reid",action="store_true")
     p.add_argument("--balanced-v4",action="store_true")
+    p.add_argument("--scene-consensus",action="store_true")
     p.add_argument("--fast-runtime",action="store_true",help="Bounded asynchronous JPEG writes, cached crop metrics and CUDA batch backoff")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
@@ -799,7 +800,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:
@@ -815,7 +816,7 @@ def main(argv=None):
             write_csv(run/"tracking"/"overlay_final.csv",[*TRACK,"overlay_type"],overlay)
         if args.bunch_context or args.balanced_v4:
             from scripts.pipeline.bunch_context import apply_context
-            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight,adaptive=args.balanced_v4))
+            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight,adaptive=args.balanced_v4,consensus=args.scene_consensus))
         from scripts.pipeline.export_global_id_images import export_global_images
         stage("global_id_images",lambda:export_global_images(run))
         stage("render_video",lambda:render(run,frames,meta,overlay,final,stable=args.stable_v4))

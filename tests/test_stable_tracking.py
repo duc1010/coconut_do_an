@@ -123,3 +123,28 @@ class V4Tests(unittest.TestCase):
         rows[2]=inv("C",.08,.92)
         refined,audit=refine(rows,pairs,0.,1,.45,adaptive=True)
         self.assertEqual(refined[2]["final_class"],"young_coconut")
+
+    def test_background_required_even_identical_appearance(self):
+        f={i:np.array([1.,0.]) for i in (1,2)}
+        obs={1:{1,2},2:{4,5}}
+        means={i:np.array([0.,.9,.1]) for i in f}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:True,f,balanced=True,background=lambda a,b,link:False)
+        self.assertEqual(len(d.member),2)
+        self.assertEqual(p[0]["decision"],"BLOCKED_UNVERIFIED_BACKGROUND")
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:True,f,balanced=True,background=lambda a,b,link:True)
+        self.assertEqual(len(d.member),1)
+
+    def test_bunch_consensus_corrects_confident_minority_not_separate_bunch(self):
+        from scripts.pipeline.bunch_context import neighbor_pairs,bunch_consensus
+        def inv(g,m,y):
+            return dict(global_id=g,final_class="mature_coconut" if m>y else "young_coconut",status="CONFIRMED",num_crops=12,prob_coconut_flower=0.,prob_mature_coconut=m,prob_young_coconut=y,class_confidence=max(m,y))
+        inventory=[inv("A",.99,.01),inv("B",.99,.01),inv("C",.10,.90),inv("D",.05,.95)]
+        mapping={1:"A",2:"B",3:"C",4:"D"}
+        obs=[]
+        for fr in range(1,8):
+            obs.extend([row(fr,1,10),row(fr,2,31),row(fr,3,20)|{"y1":31,"y2":51},row(fr,4,150)])
+        pairs=neighbor_pairs(obs,mapping)
+        refined,audit=bunch_consensus(inventory,pairs,obs,mapping)
+        self.assertEqual(refined[2]["final_class"],"mature_coconut")
+        self.assertEqual(refined[3]["final_class"],"young_coconut")
+        self.assertEqual(len(refined),4)

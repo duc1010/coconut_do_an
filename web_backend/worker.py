@@ -57,7 +57,7 @@ def process(jid):
     save_forecast(final)
     change(jid,stage="browser_encoding")
     encode_started=time.perf_counter()
-    if p["pipeline"]["revision"]=="v4-web-013":encode(final,fast=True)
+    if p["pipeline"]["revision"] in ("v4-web-013","v4-web-014"):encode(final,fast=True)
     else:encode(final)
     execution.update(status="verified",finished_at=now(),browser_encode_seconds=round(time.perf_counter()-encode_started,3))
     profiles.write_json_atomic(manifest,execution)
