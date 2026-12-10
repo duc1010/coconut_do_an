@@ -91,7 +91,7 @@ def refine(inventory,pairs,class_threshold=.60,min_crops=3,context_weight=.45,ad
     def anchor(r):
         c=r["final_class"]
         return (r["status"].startswith("CONFIRMED") and c in FRUITS
-                and int(r["num_crops"])>=max(3,min_crops) and p(r,c)>=(.80 if adaptive else .85)
+                and int(r["num_crops"])>=(max(3,min_crops) if adaptive else min_crops) and p(r,c)>=(.80 if adaptive else .85)
                 and p(r,CLASSES[0])<=.10)
     anchors={g:r for g,r in original.items() if anchor(r)}
     audit=[]

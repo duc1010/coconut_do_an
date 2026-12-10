@@ -29,7 +29,6 @@ def associate(features,observed,means,threshold,spatial=None,deep=None):
         return dsu,[],Counter(),np.empty((0,0)),ids
     hsv=np.stack([features[i] for i in ids])
     sims=np.clip(hsv@hsv.T,-1,1)
-    pos={t:i for i,t in enumerate(ids)}
     edges=[]
     scores={}
     local={}
@@ -84,7 +83,8 @@ def associate(features,observed,means,threshold,spatial=None,deep=None):
                                   and not local[key(i,j)] for i,j in cross):
                 result="BLOCKED_WEAK_CHAIN"
             else:
-                assert dsu.merge(a,b,observed,same_frame_only=True)=="MERGED"
+                outcome=dsu.merge(a,b,observed,same_frame_only=True)
+                if outcome!="MERGED":raise RuntimeError(f"Unexpected merge: {outcome}")
                 result="AUTO_MERGED"
         totals[result]+=1
         decisions.append(dict(track_id_a=a,track_id_b=b,similarity=round(score,6),
