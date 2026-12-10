@@ -2,19 +2,19 @@
 # New revision preserves old checkpoint paths for historical job profiles.
 pipeline:
   version: V4
-  revision: v4-web-012
+  revision: v4-web-013
 detection:
   model: yolov8s_refined
   weights: models/detection/yolov8s_refined_best.pt
   image_size: 768
   confidence: 0.35
   iou: 0.40
-  batch: 4
+  batch: 8
 classification:
   model: mobilenet_v2
   weights: models/classification/mobilenet_v2_best.pth
   image_size: 768
-  batch: 1
+  batch: 4
 tracking:
   max_age: 45
   n_init: 3

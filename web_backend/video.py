@@ -20,7 +20,7 @@ def find_ffmpeg():
             if p.is_file():return str(p)
     return None
 
-def encode(final):
+def encode(final,fast=False):
     final=Path(final)
     source=final/"result_global_reid.mp4"
     output=final/"browser_result.mp4"
@@ -34,12 +34,12 @@ def encode(final):
     try:
         with (final/"ffmpeg.log").open("wb") as log:
             result=subprocess.run([exe,"-nostdin","-y","-i",str(source),"-map","0:v:0","-an",
-                "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-preset","fast","-crf","20",
+                "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-preset","veryfast" if fast else "fast","-crf","20",
                 "-pix_fmt","yuv420p","-movflags","+faststart",str(tmp)],stdout=log,stderr=subprocess.STDOUT,timeout=1800)
         if result.returncode or not tmp.is_file() or not tmp.stat().st_size:
             raise RuntimeError("FFmpeg failed; see ffmpeg.log")
         tmp.replace(output)
-        write_json_atomic(status,{"status":"ready","codec":"h264"})
+        write_json_atomic(status,{"status":"ready","codec":"h264","preset":"veryfast" if fast else "fast"})
         return True
     except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
         tmp.unlink(missing_ok=True)

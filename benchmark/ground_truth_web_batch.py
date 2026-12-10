@@ -77,11 +77,13 @@ def get(session, path):
 def expected_profile(session):
     data = get(session, "/api/model-profile")
     p = data["profile"]
-    if (p["pipeline"]["revision"] != "v4-web-012"
+    if (p["pipeline"]["revision"] != "v4-web-013"
         or p["detection"]["model"] != "yolov8s_refined"
         or p["classification"]["model"] != "mobilenet_v2"
         or p["detection"]["image_size"] != 768
         or p["classification"]["image_size"] != 768
+        or p["detection"]["batch"] != 8
+        or p["classification"]["batch"] != 4
         or p["detection"]["confidence"] != .35
         or p["reid"]["similarity_threshold"] != .75
         or p["reid"]["min_crops"] != 1

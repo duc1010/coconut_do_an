@@ -59,6 +59,11 @@ def imread(file):
 
 
 def imwrite(file, img, quality=95):
+    from scripts.pipeline.fast_runtime import write_image
+    write_image(_imwrite_sync,file,img,quality)
+
+
+def _imwrite_sync(file, img, quality=95):
     ok, data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
         raise RuntimeError(f"Cannot encode image: {file}")
@@ -165,6 +170,8 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     det_images=directory/"detection_frames"
     det_images.mkdir()
     observed = []
+    fast=getattr(args,"fast_runtime",False)
+    crop_metrics={}
     v4=getattr(args,"stable_v4",False)
     strict=getattr(args,"strict_v4_filter",False)
     scene_reid=getattr(args,"scene_reid",False)
@@ -192,9 +199,20 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         block = frames[start:start+args.detect_batch]
         images = [imread(run/r["image_path"]) for r in block]
         good = [i for i,r in enumerate(block) if r["accepted"]]
-        predictions = detector.predict(source=[images[i] for i in good],
+        def infer(batch):
+            results=detector.predict(source=batch,
                     imgsz=int(cfg["imgsz"]), conf=min(float(cfg["conf"]),.20) if strict else float(cfg["conf"]), iou=float(cfg["iou"]),
-                    device=device, half=getattr(args,'det_precision','fp32')=='fp16', rect=False, verbose=False) if good else []
+                    device=device, half=getattr(args,'det_precision','fp32')=='fp16', rect=False, verbose=False)
+            if fast:
+                # One transfer per frame, not per scalar/box; release GPU results
+                # before updating the sequential tracker.
+                return [r.boxes.data.detach().cpu().numpy() for r in results]
+            return results
+        if fast:
+            from scripts.pipeline.fast_runtime import batch_predict,clear_cuda_cache
+            predictions=batch_predict(infer,[images[i] for i in good],clear_cuda_cache if device==0 else None) if good else []
+        else:
+            predictions=infer([images[i] for i in good]) if good else []
         if len(predictions) != len(good):
             raise RuntimeError("Detection batch size mismatch")
         by_index = dict(zip(good,predictions))
@@ -209,14 +227,15 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     rx,ry,rw,rh=region
                     cv2.rectangle(det_view,(int(rx*w),int(ry*h)),(int((rx+rw)*w),int((ry+rh)*h)),(255,180,0),2)
             if i in by_index:
-                for box in by_index[i].boxes:
-                    if int(box.cls.item()) != int(cfg["class_id"]):
+                proposals=((b[:4],float(b[-2]),int(b[-1])) for b in by_index[i]) if fast else (
+                    (b.xyxy[0].cpu().numpy().tolist(),float(b.conf.item()),int(b.cls.item())) for b in by_index[i].boxes)
+                for coords,conf,cls in proposals:
+                    if cls != int(cfg["class_id"]):
                         continue
-                    rect = clip_box(box.xyxy[0].cpu().numpy().tolist(),w,h)
+                    rect = clip_box(coords,w,h)
                     if rect is None:
                         continue
                     a,b,c,d = rect
-                    conf = float(box.conf.item())
                     candidates.append((rect,conf))
                     detection_rows.append(dict(frame=r["frame"],confidence=conf,**dict(zip(BOX,rect))))
                     x1,y1,x2,y2=map(int,rect)
@@ -287,11 +306,12 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                     confidence_by_track[key]=best[1] if best[0]>=.3 else 0.
                     if strict:
                         if best[0]<.30:continue
-                        evidence_by_track[key]=box_evidence(img,rect,int(cfg["imgsz"]))
+                        evidence_by_track[key]=(evidence_frame[rect] if fast and rect in evidence_frame else box_evidence(img,rect,int(cfg["imgsz"])))
                         if best[1]>=float(cfg["conf"]):high_hits[tid]+=1
                         anchors[tid]=(int(r["frame"]),rect,high_hits[tid])
                 observation=dict(frame=r["frame"],time_seconds=r["time_seconds"],track_id=tid,
                               **dict(zip(BOX,rect)),missed_frames=0,predicted=False)
+                if fast:crop_metrics[key]=crop_score(img,rect)
                 if strict:
                     if track.get("confirmed",False):
                         if tid not in confirmed_ids:
@@ -327,6 +347,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         write_csv(directory/"rejected_detections.csv",["frame","confidence","reason",*BOX],rejection)
         write_json(directory/"camera_motion.json",motion.records)
     write_csv(directory/"tracks.csv",TRACK,observed)
+    if fast:args._crop_metrics={ (int(r["frame"]),int(r["track_id"])):crop_metrics[(int(r["frame"]),int(r["track_id"]))] for r in observed }
     return observed
 
 
@@ -392,10 +413,16 @@ def select_crops(run,frames,rows,args):
         byframe[int(r["frame"])].append(r)
     grouped=defaultdict(list)
     lookup={r["frame"]:r for r in frames}
+    cached=getattr(args,"_crop_metrics",{}) if getattr(args,"fast_runtime",False) else {}
     for fr,rs in sorted(byframe.items()):
-        img=imread(run/lookup[fr]["image_path"])
+        img=None
         for r in rs:
-            metrics=crop_score(img,box_of(r))
+            key=(fr,int(r["track_id"]))
+            if key in cached:
+                metrics=cached[key]
+            else:
+                if img is None:img=imread(run/lookup[fr]["image_path"])
+                metrics=crop_score(img,box_of(r))
             if metrics is not None:
                 score,blur,edge=metrics
                 grouped[int(r["track_id"])].append(dict(r,quality_score=score,
@@ -454,7 +481,11 @@ def classify(run,index,args,device):
         for r in block:
             with Image.open(run/"crops"/r["image_path"]) as image:
                 imgs.append(image.convert("RGB"))
-        predictions=classifier.predict_batch(imgs,include_embedding=True) if getattr(args,"stable_v4",False) else classifier.predict_batch(imgs)
+        if getattr(args,"fast_runtime",False):
+            from scripts.pipeline.fast_runtime import batch_predict,clear_cuda_cache
+            predictions=batch_predict(lambda batch:classifier.predict_batch(batch,include_embedding=getattr(args,"stable_v4",False)),imgs,clear_cuda_cache if device==0 else None)
+        else:
+            predictions=classifier.predict_batch(imgs,include_embedding=True) if getattr(args,"stable_v4",False) else classifier.predict_batch(imgs)
         if len(predictions)!=len(block):
             raise RuntimeError("Classification batch size mismatch")
         for r,p in zip(block,predictions):
@@ -590,6 +621,8 @@ def render(run,frames,meta,overlay,out,stable=False):
     write_csv(out/"frame_results.csv",list(frame_rows[0]),frame_rows)
     write_csv(out/"frame_objects.csv",["frame","time_seconds","local_track_id","global_id","final_class",
         "class_confidence","status","overlay_type",*BOX],object_rows)
+    from scripts.pipeline.fast_runtime import flush_images
+    flush_images()
     if len(list(images.glob("frame_*.jpg")))!=len(frames):
         raise RuntimeError("Annotated image count mismatch")
     if detection_file.is_file() and len(list((run/"tracking"/"detection_frames").glob("frame_*.jpg")))!=len(frames):
@@ -636,6 +669,7 @@ def arguments(argv=None):
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--relaxed-reid",action="store_true")
     p.add_argument("--balanced-v4",action="store_true")
+    p.add_argument("--fast-runtime",action="store_true",help="Bounded asynchronous JPEG writes, cached crop metrics and CUDA batch backoff")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
     p.add_argument("--scene-reid",action="store_true")
@@ -729,7 +763,9 @@ def main(argv=None):
     def stage(name,fn):
         print(f"=== {name} ===",flush=True)
         t=time.perf_counter()
-        result=fn()
+        from scripts.pipeline.fast_runtime import image_writes
+        with image_writes(args.fast_runtime and name in ("frame_extraction","detection_tracking","crop_selection","render_video")):
+            result=fn()
         times[name]=round(time.perf_counter()-t,3)
         write_json(run/"stage_times.json",times)
         return result

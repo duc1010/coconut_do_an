@@ -245,3 +245,43 @@ class TestOffline(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class FastRuntimeTests(unittest.TestCase):
+    def test_bounded_image_writes_flush_and_snapshot(self):
+        from scripts.pipeline.fast_runtime import image_writes,flush_images
+        with tempfile.TemporaryDirectory() as tmp:
+            image=np.full((16,16,3),77,dtype=np.uint8)
+            with image_writes(True):
+                for i in range(7):
+                    v3.imwrite(Path(tmp)/f"{i}.jpg",image)
+                image[:]=0
+                flush_images()
+                self.assertEqual(len(list(Path(tmp).glob("*.jpg"))),7)
+            self.assertTrue(np.all(v3.imread(Path(tmp)/"6.jpg")==77))
+
+    def test_batch_backoff_preserves_order(self):
+        from scripts.pipeline.fast_runtime import batch_predict
+        def predict(batch):
+            if len(batch)>2:raise RuntimeError("CUDA out of memory")
+            return [x*2 for x in batch]
+        self.assertEqual(batch_predict(predict,list(range(7)),lambda:None),list(range(0,14,2)))
+        with self.assertRaisesRegex(RuntimeError,"unrelated"):
+            batch_predict(lambda _: (_ for _ in ()).throw(RuntimeError("unrelated")),[1,2],lambda:None)
+
+    def test_cached_crop_scores_keep_selection(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            run=Path(tmp)
+            frames=[]
+            obs=[]
+            for i in range(1,5):
+                name=f"frame_{i}.jpg"
+                v3.imwrite(run/name,np.full((64,64,3),100+i,dtype=np.uint8))
+                frames.append(dict(frame=i,image_path=name))
+                obs.append(dict(frame=i,time_seconds=i/30,track_id=1,x1=10,y1=10,x2=40,y2=40,predicted=False,missed_frames=0))
+            a=args(fast_runtime=True)
+            a._crop_metrics={(r["frame"],1):v3.crop_score(v3.imread(run/frames[r["frame"]-1]["image_path"]),v3.box_of(r)) for r in obs}
+            with patch.object(v3,"crop_score",side_effect=AssertionError("cache miss")):
+                result=v3.select_crops(run,frames,obs,a)
+            self.assertEqual(len(result),2)

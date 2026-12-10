@@ -1,6 +1,6 @@
 # Ground Truth video — real Web product batch evaluation
 
-Use the running local Docker application (v4-web-012). From repo root:
+Use the running local Docker application (v4-web-013). From repo root:
 
     python benchmark/ground_truth_web_batch.py --list
     python benchmark/ground_truth_web_batch.py

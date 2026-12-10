@@ -56,8 +56,10 @@ def process(jid):
         if not (final/name).is_file():raise RuntimeError("Missing result: "+name)
     save_forecast(final)
     change(jid,stage="browser_encoding")
-    encode(final)
-    execution.update(status="verified",finished_at=now())
+    encode_started=time.perf_counter()
+    if p["pipeline"]["revision"]=="v4-web-013":encode(final,fast=True)
+    else:encode(final)
+    execution.update(status="verified",finished_at=now(),browser_encode_seconds=round(time.perf_counter()-encode_started,3))
     profiles.write_json_atomic(manifest,execution)
     change(jid,status="completed",stage="completed",finished_at=now())
 
