@@ -225,6 +225,15 @@ def run_auto(args):
         from scripts.pipeline.foreground_filter import young_color_conflict
         from .global_reid_yield import read_csv
         color_audit={int(r["track_id"]):r for r in read_csv(run/"tracking"/"foreground_track_filter.csv",["track_id","decision"])}
+    coverage=getattr(args,"min_global_frame_ratio",0.)
+    numbered_groups=list(enumerate(groups,1))
+    coverage_audit=[]
+    if coverage>0:
+        from .global_frame_coverage import coverage_filter,FIELDS
+        meta=json.loads((run/"video_metadata.json").read_text(encoding="utf-8"))
+        numbered_groups,coverage_audit=coverage_filter(groups,observed,meta["decoded_frames"],coverage)
+        write_csv(out/"global_frame_coverage_audit.csv",FIELDS,coverage_audit)
+        print(f"GLOBAL COVERAGE: retained {len(numbered_groups)}/{len(groups)} at {coverage:.2%}",flush=True)
     mapping, inventory, group_rows = [], [], []
     maturity_audit=[]
     if getattr(args,"maturity_evidence",False):
@@ -235,7 +244,7 @@ def run_auto(args):
     counts = {key: 0 for key in CLASSES}
     uncertain = 0
     duplicate_groups = 0
-    for n, group in enumerate(groups, start=1):
+    for n, group in numbered_groups:
         gid = f"G{n:05d}"
         members = sorted(group)
         for tid in members:
@@ -307,7 +316,10 @@ def run_auto(args):
         'reid_similarity_method': 'background_verified_with_duplicate_overlap_repair' if duplicate_overlap is not None else 'fused_HSV_deep_background_verified' if scene_consensus else 'fused_HSV_deep_with_local_continuity' if balanced else 'cosine_HSV_edge_observed_same_frame_guard' if relaxed else ('HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation'),
         'reid_similarity_threshold': args.min_similarity,
         'local_track_ids_classified': len(preds),
-        'global_ids_classified': len(groups),
+        'global_ids_classified': len(numbered_groups),
+        'global_ids_before_coverage_filter': len(groups),
+        'global_ids_rejected_low_coverage': len(groups)-len(numbered_groups),
+        'min_global_frame_ratio': coverage,
         'auto_merges_executed': int(totals['AUTO_MERGED']),
         'high_similarity_candidate_pairs': len(pairs),
         'high_similarity_pairs_blocked': len(blocked),
@@ -344,6 +356,8 @@ def run_auto(args):
         'repair_duplicate_overlap': duplicate_overlap is not None,
         'repair_bracketed_overlap': getattr(args,'repair_bracketed_overlap',False),
         'maturity_evidence': getattr(args,'maturity_evidence',False),
+        'min_global_frame_ratio': coverage,
+        'global_ids_rejected_low_coverage': len(groups)-len(numbered_groups),
         'classification_threshold': args.class_threshold,
         'classification_min_crops': args.min_crops,
         'manual_review_required': False,
@@ -359,7 +373,7 @@ def run_auto(args):
     }
     (out / 'run_manifest.json').write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding='utf-8')
-    print(f"AUTO FINALIZED: {len(preds)} Local IDs -> {len(groups)} Global IDs; "
+    print(f"AUTO FINALIZED: {len(preds)} Local IDs -> {len(numbered_groups)} Global IDs; "
           f"{int(totals['AUTO_MERGED'])} merges, {len(blocked)} blocked similar pairs", flush=True)
     print(f"Mature={counts['mature_coconut']}; Young={counts['young_coconut']}; "
           f"Flower={counts['coconut_flower']}; Uncertain={uncertain}", flush=True)
@@ -387,12 +401,14 @@ def main():
     p.add_argument('--repair-sparse-overlap',action='store_true')
     p.add_argument('--repair-bracketed-overlap',action='store_true')
     p.add_argument('--maturity-evidence',action='store_true')
+    p.add_argument('--min-global-frame-ratio',type=float,default=0.)
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--legacy-brown-filter', action='store_true', help='Historical profiles only')
     p.add_argument('--scene-reid', action='store_true')
     p.add_argument('--deep-similarity', type=float, default=.82)
     a = p.parse_args()
+    if not 0 <= a.min_global_frame_ratio <= 1:p.error('--min-global-frame-ratio must be in [0,1]')
     if not 0 <= a.deep_similarity <= 1:p.error('--deep-similarity must be in [0,1]')
     if not (0.0 <= a.min_similarity <= 1.0) or not math.isfinite(a.min_similarity):
         p.error('--min-similarity must be in [0,1]')

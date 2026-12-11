@@ -515,6 +515,10 @@ def empty_result(out,run,frames,observed,args):
         harvest_1_to_2_months_nominal_fruits=0,harvest_3_to_4_months_nominal_fruits=0,
         harvest_5_to_6_months_nominal_fruits="",
         method_note="No classified observations; zero output is not evidence of no fruit.")
+    if args.min_global_frame_ratio>0:
+        from scripts.pipeline.global_frame_coverage import FIELDS
+        write_csv(out/"global_frame_coverage_audit.csv",FIELDS,[])
+        row.update(global_ids_before_coverage_filter=0,global_ids_rejected_low_coverage=0,min_global_frame_ratio=args.min_global_frame_ratio)
     write_csv(out/"yield_summary.csv",list(row),[row])
     write_json(out/"yield_summary.json",row)
 
@@ -649,7 +653,7 @@ def report(out,meta,times,observed,overlay,index):
     links=" ".join(f'<a href="{f}">{f}</a>' for f in ["result_global_reid.mp4","yield_summary.csv",
           "yield_summary.json","global_inventory.csv","global_id_mapping.csv","v3_processing_summary.json",
           "frame_results.csv","frame_objects.csv","bunch_context_audit.csv","bunch_context_pairs.csv",
-          "global_inventory_before_context.csv","yield_summary_before_context.csv","global_id_images/ALL_GLOBAL_IDS.html"]
+          "global_inventory_before_context.csv","yield_summary_before_context.csv","global_frame_coverage_audit.csv","global_id_images/ALL_GLOBAL_IDS.html"]
           if (out/f).is_file())
     (out/"KET_QUA_CUOI_CUNG.html").write_text(
         f"<!doctype html><html><meta charset='utf-8'><title>Coconut V3</title>"
@@ -674,6 +678,7 @@ def arguments(argv=None):
     p.add_argument("--repair-duplicate-overlap",action="store_true")
     p.add_argument("--repair-sparse-overlap",action="store_true")
     p.add_argument("--repair-bracketed-overlap",action="store_true")
+    p.add_argument("--min-global-frame-ratio",type=float,default=0.)
     p.add_argument("--maturity-evidence",action="store_true")
     p.add_argument("--temporal-maturity",action="store_true")
     p.add_argument("--independent-size",action="store_true")
@@ -809,7 +814,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--repair-duplicate-overlap"] if args.repair_duplicate_overlap else []),*(["--repair-sparse-overlap"] if args.repair_sparse_overlap else []),*(["--repair-bracketed-overlap"] if args.repair_bracketed_overlap else []),*(["--maturity-evidence"] if args.maturity_evidence else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--repair-duplicate-overlap"] if args.repair_duplicate_overlap else []),*(["--repair-sparse-overlap"] if args.repair_sparse_overlap else []),*(["--repair-bracketed-overlap"] if args.repair_bracketed_overlap else []),"--min-global-frame-ratio",args.min_global_frame_ratio,*(["--maturity-evidence"] if args.maturity_evidence else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:

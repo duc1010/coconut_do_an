@@ -73,6 +73,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--repair-duplicate-overlap",args)
         self.assertIn("--repair-sparse-overlap",args)
         self.assertIn("--repair-bracketed-overlap",args)
+        self.assertEqual(args[args.index("--min-global-frame-ratio")+1],"0.04")
+        self.assertNotIn("--min-global-frame-ratio",old_args)
         self.assertNotIn("--repair-bracketed-overlap",old_args)
         self.assertNotIn("--repair-sparse-overlap",old_args)
         self.assertNotIn("--repair-duplicate-overlap",old_args)
