@@ -44,7 +44,7 @@ def strong_conflict(means, a, b, minimum_confidence=.85):
             float(pb.max()) >= minimum_confidence)
 
 
-def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None, deep_threshold=.82, relaxed=False, balanced=False, background=None):
+def automatic_groups(features, observed, means, threshold=.90, spatial=None, deep=None, deep_threshold=.82, relaxed=False, balanced=False, background=None, duplicate_overlap=None):
     """Return merged groups, ALL high-similarity edges and reason-coded decisions.
 
     Full pairwise association, no top-250 clipping. Keeps a conservative
@@ -52,7 +52,7 @@ def automatic_groups(features, observed, means, threshold=.90, spatial=None, dee
     """
     if balanced:
         from .balanced_reid import associate
-        return associate(features, observed, means, threshold, spatial, deep,background=background)
+        return associate(features, observed, means, threshold, spatial, deep,background=background,duplicate_overlap=duplicate_overlap)
     ids = sorted(features)
     dsu = DSU(ids)
     if not ids:
@@ -166,6 +166,7 @@ def run_auto(args):
     means = class_means(preds)
     spatial=deep=None
     revisit=None
+    duplicate_overlap=None
     balanced = getattr(args,"balanced_v4",False)
     scene_consensus = getattr(args,"scene_consensus",False)
     relaxed = getattr(args,"relaxed_reid",False) or balanced
@@ -178,6 +179,9 @@ def run_auto(args):
             tracks[int(row["track_id"])].append(row)
         for seq in tracks.values():seq.sort(key=lambda r:int(r["frame"]))
         motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
+        if getattr(args,"repair_duplicate_overlap",False):
+            from .duplicate_tracklets import DuplicateOverlap
+            duplicate_overlap=DuplicateOverlap(tracks)
         if (getattr(args,"scene_reid",False) and not balanced) or scene_consensus:
             from .scene_reid import SceneRevisit
             revisit=SceneRevisit(run,tracks,preds,background_only=scene_consensus)
@@ -191,12 +195,14 @@ def run_auto(args):
             vectors[int(row["track_id"])].append(np.asarray(row["embedding"],dtype=np.float32))
         deep={k:normalize(np.mean(v,axis=0)) for k,v in vectors.items() if len(v)>=(1 if balanced else 3)}
     dsu, pairs, totals, sim_matrix, ids = automatic_groups(
-        feats, observed, means, args.min_similarity,spatial,deep,getattr(args,'deep_similarity',.82),relaxed=relaxed,balanced=balanced,background=revisit if scene_consensus else None)
+        feats, observed, means, args.min_similarity,spatial,deep,getattr(args,'deep_similarity',.82),relaxed=relaxed,balanced=balanced,background=revisit if scene_consensus else None,duplicate_overlap=duplicate_overlap)
     # Tracklets with no usable appearance descriptor remain separate Global IDs.
     groups = [set(x) for x in dsu.member.values()]
     groups += [{tid} for tid in sorted(set(preds) - set(feats))]
     groups.sort(key=lambda members: min(members))
     validate_output_dir(out)
+    if duplicate_overlap is not None:
+        (out/'duplicate_overlap_audit.json').write_text(json.dumps(list(duplicate_overlap.audit.values()),indent=2),encoding='utf-8')
     if revisit is not None:
         (out/"scene_reid_audit.json").write_text(json.dumps(list(revisit.audit.values()),indent=2),encoding="utf-8")
     (out / 'duplicate_groups').mkdir()
@@ -287,7 +293,7 @@ def run_auto(args):
     yield_row = {
         'video_run': run.name,
         'status': 'AUTO_HEURISTIC_NOT_GT_VALIDATED',
-        'reid_similarity_method': 'fused_HSV_deep_background_verified' if scene_consensus else 'fused_HSV_deep_with_local_continuity' if balanced else 'cosine_HSV_edge_observed_same_frame_guard' if relaxed else ('HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation'),
+        'reid_similarity_method': 'background_verified_with_duplicate_overlap_repair' if duplicate_overlap is not None else 'fused_HSV_deep_background_verified' if scene_consensus else 'fused_HSV_deep_with_local_continuity' if balanced else 'cosine_HSV_edge_observed_same_frame_guard' if relaxed else ('HSV_edge_plus_classifier_feature_and_motion_gates' if spatial is not None else 'cosine_center_HSV_histogram_edge_orientation'),
         'reid_similarity_threshold': args.min_similarity,
         'local_track_ids_classified': len(preds),
         'global_ids_classified': len(groups),
@@ -324,6 +330,7 @@ def run_auto(args):
         'relaxed_reid': relaxed,
         'balanced_v4': balanced,
         'scene_consensus': scene_consensus,
+        'repair_duplicate_overlap': duplicate_overlap is not None,
         'classification_threshold': args.class_threshold,
         'classification_min_crops': args.min_crops,
         'manual_review_required': False,
@@ -363,6 +370,7 @@ def main():
     p.add_argument('--relaxed-reid', action='store_true', help='Similarity edges; only actual co-visible observations block group merges')
     p.add_argument('--balanced-v4', action='store_true', help='Fused appearance and local continuity with actual-frame conflict guard')
     p.add_argument('--scene-consensus',action='store_true',help='Require background geometry for every identity merge')
+    p.add_argument('--repair-duplicate-overlap',action='store_true')
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--legacy-brown-filter', action='store_true', help='Historical profiles only')

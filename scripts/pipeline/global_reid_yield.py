@@ -307,7 +307,7 @@ class DSU:
             x = self.parent[x]
         return x
 
-    def merge(self, a, b, observed, same_frame_only=False):
+    def merge(self, a, b, observed, same_frame_only=False,allow_overlap=None):
         pa, pb = self.find(a), self.find(b)
         if pa == pb:
             return "ALREADY_SAME_GROUP"
@@ -315,7 +315,7 @@ class DSU:
         for i in self.member[pa]:
             for j in self.member[pb]:
                 conflict = bool(observed[i] & observed[j]) if same_frame_only else (max(min(observed[i]), min(observed[j])) <= min(max(observed[i]), max(observed[j])))
-                if conflict:
+                if conflict and not (allow_overlap is not None and allow_overlap(i,j)):
                     return f"REJECTED_TEMPORAL_OVERLAP_{i}_{j}"
         # Guard against transitive visual chains when users accidentally merge across a known negative.
         self.parent[pb] = pa

@@ -201,7 +201,7 @@ def bunch_consensus(inventory,pairs,observed,mapping):
     return list(result.values()),audit
 
 
-def force_bunch_majority(inventory,pairs,observed,mapping):
+def force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=False):
     """Aggressive local majority override, using real observations only.
 
     A minority fruit may be small or partially hidden. It need not have a
@@ -229,6 +229,14 @@ def force_bunch_majority(inventory,pairs,observed,mapping):
     for a,b in combinations(sorted(eligible),2):
         shared=frames[a].keys()&frames[b].keys()
         close={fr for fr in shared if near(frames[a][fr],frames[b][fr])}
+        if stable_broad:
+            # Stable broader neighbors support a partially occluded fruit,
+            # but require repeated observations and stable normalized distance.
+            pair=pairs.get((a,b),{})
+            if (len(shared)>=5 and float(pair.get("broad_near_fraction",0))>=.80
+                and float(pair.get("distance_mad",1))<=.25):
+                close|={fr for fr in shared if geometry(frames[a][fr],frames[b][fr])[0]<=2.5
+                        and geometry(frames[a][fr],frames[b][fr])[2]<=.25}
         if len(close)>=2 and len(close)>=.60*len(shared):
             evidence[a,b]=close
     def edge(a,b):return evidence.get(tuple(sorted((a,b))),set())
@@ -269,13 +277,13 @@ def force_bunch_majority(inventory,pairs,observed,mapping):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False):
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
     pairs=neighbor_pairs(observed,mapping)
-    if force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping)
+    if force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=stable_broad)
     elif consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
     else:refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight,adaptive=adaptive)
     pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",

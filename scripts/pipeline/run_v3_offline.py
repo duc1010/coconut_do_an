@@ -671,6 +671,7 @@ def arguments(argv=None):
     p.add_argument("--balanced-v4",action="store_true")
     p.add_argument("--scene-consensus",action="store_true")
     p.add_argument("--force-bunch-majority",action="store_true")
+    p.add_argument("--repair-duplicate-overlap",action="store_true")
     p.add_argument("--fast-runtime",action="store_true",help="Bounded asynchronous JPEG writes, cached crop metrics and CUDA batch backoff")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
@@ -801,11 +802,15 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--repair-duplicate-overlap"] if args.repair_duplicate_overlap else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:
             identity={int(r["local_track_id"]):r["global_id"] for r in read_csv(final/"global_id_mapping.csv")}
+            if args.repair_duplicate_overlap:
+                from scripts.pipeline.duplicate_tracklets import unique_global_observations
+                observed,duplicate_audit=unique_global_observations(observed,identity)
+                write_csv(final/"duplicate_observation_audit.csv",["frame","global_id","kept_local_id","suppressed_local_id"],duplicate_audit)
             overlay=stable_overlay([r for r in observed if int(r["track_id"]) in identity],motion,args.interpolate_gap,args.smooth_strength,identity,preserve_observed=args.balanced_v4)
             if args.balanced_v4:
                 from scripts.pipeline.stable_tracking import recover_overlay_detections
@@ -817,7 +822,7 @@ def main(argv=None):
             write_csv(run/"tracking"/"overlay_final.csv",[*TRACK,"overlay_type"],overlay)
         if args.bunch_context or args.balanced_v4:
             from scripts.pipeline.bunch_context import apply_context
-            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight,adaptive=args.balanced_v4,consensus=args.scene_consensus,force_majority=args.force_bunch_majority))
+            stage("bunch_context",lambda:apply_context(final,observed,args.class_threshold,args.min_crops,args.context_weight,adaptive=args.balanced_v4,consensus=args.scene_consensus,force_majority=args.force_bunch_majority,stable_broad=args.repair_duplicate_overlap))
         from scripts.pipeline.export_global_id_images import export_global_images
         stage("global_id_images",lambda:export_global_images(run))
         stage("render_video",lambda:render(run,frames,meta,overlay,final,stable=args.stable_v4))

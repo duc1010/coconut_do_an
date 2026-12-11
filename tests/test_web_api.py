@@ -60,6 +60,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--fast-runtime",args)
         self.assertIn("--scene-consensus",args)
         self.assertIn("--force-bunch-majority",args)
+        self.assertIn("--repair-duplicate-overlap",args)
+        self.assertNotIn("--repair-duplicate-overlap",old_args)
         self.assertNotIn("--force-bunch-majority",old_args)
         self.assertNotIn("--scene-consensus",old_args)
         self.assertEqual(args[args.index("--detect-batch")+1],"8")

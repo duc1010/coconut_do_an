@@ -181,3 +181,37 @@ class V4Tests(unittest.TestCase):
             if r["track_id"]==3:r.update(predicted=True,missed_frames=1)
         refined,_=force_bunch_majority(items[:3],{},obs,mapping)
         self.assertEqual(refined[2]["final_class"],"young_coconut")
+
+    def test_duplicate_overlap_exception_and_observation_dedup(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap,unique_global_observations
+        a=[row(fr,1,10) for fr in range(1,21)]
+        b=[row(fr,2,12)|{"x2":25,"y1":12,"y2":25} for fr in range(18,42)]
+        tracks={1:a,2:b}
+        obs={t:{r["frame"] for r in seq} for t,seq in tracks.items()}
+        f={t:np.array([1.,0.]) for t in tracks}
+        means={t:np.array([0.,.1,.9]) for t in tracks}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:False,f,balanced=True,background=lambda a,b,l:False,duplicate_overlap=DuplicateOverlap(tracks))
+        self.assertEqual(len(d.member),1)
+        self.assertEqual(p[0]["reason"],"verified_duplicate_overlap")
+        kept,audit=unique_global_observations(a+b,{1:"G1",2:"G1"})
+        self.assertEqual(len(kept),41)
+        self.assertEqual(len(audit),3)
+        self.assertTrue(all(r["kept_local_id"]==1 for r in audit))
+
+    def test_duplicate_overlap_keeps_distinct_fruit(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        a=[row(fr,1,10) for fr in range(1,21)]
+        b=[row(fr,2,27) for fr in range(18,42)]
+        tracks={1:a,2:b}
+        obs={t:{r["frame"] for r in seq} for t,seq in tracks.items()}
+        f={t:np.array([1.,0.]) for t in tracks}
+        means={t:np.array([0.,.1,.9]) for t in tracks}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:False,f,balanced=True,background=lambda a,b,l:True,duplicate_overlap=DuplicateOverlap(tracks))
+        self.assertEqual(len(d.member),2)
+        self.assertEqual(p[0]["decision"],"BLOCKED_SAME_FRAME")
+
+    def test_duplicate_overlap_rejects_long_overlap(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        a=[row(fr,1,10) for fr in range(1,21)]
+        b=[row(fr,2,10) for fr in range(1,21)]
+        self.assertFalse(DuplicateOverlap({1:a,2:b})(1,2,1.))
