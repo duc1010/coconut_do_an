@@ -240,3 +240,37 @@ class V4Tests(unittest.TestCase):
         short += [row(fr,2,70) for fr in range(21,30)]
         m={i:{"segment":0,"matrix":np.eye(3).tolist()} for i in range(1,51)}
         self.assertFalse(DuplicateOverlap({1:long,2:short},motion=m,sparse=True)(1,2,.99))
+
+    def test_bracketed_short_track_repair_and_rival_guard(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        # A stable long track has two drifting co-visible boxes, then a gap.
+        # Short track ends at the long trajectory before the long ID resumes.
+        long=[row(fr,1,10) for fr in list(range(1,21))+list(range(26,70))]
+        long += [row(fr,1,0) for fr in (21,22)]
+        short=[row(fr,2,16 if fr<25 else 10) for fr in range(21,26)]
+        m={fr:{"segment":0,"matrix":np.eye(3).tolist()} for fr in range(1,70)}
+        tracks={1:long,2:short}
+        self.assertFalse(DuplicateOverlap(tracks,motion=m,sparse=True)(1,2,.84))
+        check=DuplicateOverlap(tracks,motion=m,sparse=True,bracketed=True)
+        self.assertTrue(check(1,2,.84))
+        self.assertTrue(check.audit[1,2]["bracketed_verified"])
+        self.assertFalse(DuplicateOverlap(tracks,motion=m,sparse=True,bracketed=True)(1,2,.79))
+        # A third real object covering the short observations must veto.
+        rival=[row(fr,3,16 if fr<25 else 10) for fr in range(21,26)]
+        self.assertFalse(DuplicateOverlap({**tracks,3:rival},motion=m,sparse=True,bracketed=True)(1,2,.84))
+        obs={t:{r["frame"] for r in seq} for t,seq in tracks.items()}
+        f={1:np.array([1.,0.]),2:np.array([.84,np.sqrt(1-.84**2)])}
+        means={1:np.array([0.,.9,.1]),2:np.array([0.,.2,.8])}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:False,f,balanced=True,background=lambda a,b,l:False,duplicate_overlap=check)
+        self.assertEqual(len(d.member),1)
+        self.assertEqual(p[0]["decision"],"AUTO_MERGED")
+
+    def test_bracketed_requires_missing_frames_and_valid_motion(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        long=[row(fr,1,10) for fr in range(1,70)]
+        short=[row(fr,2,10) for fr in range(21,26)]
+        m={fr:{"segment":0,"matrix":np.eye(3).tolist()} for fr in range(1,70)}
+        self.assertFalse(DuplicateOverlap({1:long,2:short},motion=m,sparse=True,bracketed=True)(1,2,.84))
+        long=[r for r in long if r["frame"] not in (23,24,25)]
+        for fr in range(26,70):m[fr]["segment"]=1
+        self.assertFalse(DuplicateOverlap({1:long,2:short},motion=m,sparse=True,bracketed=True)(1,2,.84))

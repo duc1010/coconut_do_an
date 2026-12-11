@@ -72,6 +72,8 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("--maturity-evidence",old_args)
         self.assertIn("--repair-duplicate-overlap",args)
         self.assertIn("--repair-sparse-overlap",args)
+        self.assertIn("--repair-bracketed-overlap",args)
+        self.assertNotIn("--repair-bracketed-overlap",old_args)
         self.assertNotIn("--repair-sparse-overlap",old_args)
         self.assertNotIn("--repair-duplicate-overlap",old_args)
         self.assertNotIn("--force-bunch-majority",old_args)

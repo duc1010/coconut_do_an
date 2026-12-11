@@ -181,7 +181,7 @@ def run_auto(args):
         motion={int(k):v for k,v in json.loads((run/"tracking"/"camera_motion.json").read_text()).items()}
         if getattr(args,"repair_duplicate_overlap",False):
             from .duplicate_tracklets import DuplicateOverlap
-            duplicate_overlap=DuplicateOverlap(tracks,motion=motion,sparse=getattr(args,"repair_sparse_overlap",False))
+            duplicate_overlap=DuplicateOverlap(tracks,motion=motion,sparse=getattr(args,"repair_sparse_overlap",False),bracketed=getattr(args,"repair_bracketed_overlap",False))
         if (getattr(args,"scene_reid",False) and not balanced) or scene_consensus:
             from .scene_reid import SceneRevisit
             revisit=SceneRevisit(run,tracks,preds,background_only=scene_consensus)
@@ -342,6 +342,7 @@ def run_auto(args):
         'balanced_v4': balanced,
         'scene_consensus': scene_consensus,
         'repair_duplicate_overlap': duplicate_overlap is not None,
+        'repair_bracketed_overlap': getattr(args,'repair_bracketed_overlap',False),
         'maturity_evidence': getattr(args,'maturity_evidence',False),
         'classification_threshold': args.class_threshold,
         'classification_min_crops': args.min_crops,
@@ -384,6 +385,7 @@ def main():
     p.add_argument('--scene-consensus',action='store_true',help='Require background geometry for every identity merge')
     p.add_argument('--repair-duplicate-overlap',action='store_true')
     p.add_argument('--repair-sparse-overlap',action='store_true')
+    p.add_argument('--repair-bracketed-overlap',action='store_true')
     p.add_argument('--maturity-evidence',action='store_true')
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
