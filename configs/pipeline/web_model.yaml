@@ -2,7 +2,7 @@
 # New revision preserves old checkpoint paths for historical job profiles.
 pipeline:
   version: V4
-  revision: v4-web-017
+  revision: v4-web-018
 detection:
   model: yolov8s_refined
   weights: models/detection/yolov8s_refined_best.pt

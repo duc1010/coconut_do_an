@@ -277,20 +277,26 @@ def force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=False):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False):
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False,maturity_run=None):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
     pairs=neighbor_pairs(observed,mapping)
-    if force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=stable_broad)
+    if maturity_run is not None:
+        from .maturity_evidence import context_refine,quality_index
+        _,q=read(Path(maturity_run)/'crops'/'crop_quality.csv') if inventory else ([],[])
+        meta=json.loads((Path(maturity_run)/'video_metadata.json').read_text(encoding='utf-8'))
+        refined,audit,detail=context_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'])
+        (out/'maturity_context_evidence.json').write_text(json.dumps(detail,indent=2),encoding='utf-8')
+    elif force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=stable_broad)
     elif consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
     else:refined,audit=refine(inventory,pairs,class_threshold,min_crops,context_weight,adaptive=adaptive)
     pair_fields=["global_id_a","global_id_b","co_visible_frames","median_normalized_distance",
         "distance_mad","similar_size_near_fraction","broad_near_fraction","candidate_neighbor","broad_neighbor","compact_fraction"]
     audit_fields=["global_id","before_class","before_status","after_class","after_status",
                   "proposed_class","support_ids","nearby_anchor_ids","reason"]
-    if consensus or force_majority:audit_fields.append("bunch_id")
+    if consensus or force_majority or maturity_run is not None:audit_fields.append("bunch_id")
     write(out/"bunch_context_pairs.csv",pair_fields,pairs.values())
     write(out/"bunch_context_audit.csv",audit_fields,audit)
     for fname in ("global_inventory.csv","yield_summary.csv","yield_summary.json"):
@@ -303,7 +309,7 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
     tmp.replace(out/"global_inventory.csv")
     summary=json.loads((out/"yield_summary.json").read_text(encoding="utf-8"))
     count=Counter(r["final_class"] for r in refined if r["status"].startswith("CONFIRMED") and r["final_class"] in CLASSES)
-    changed=sum(r["reason"]=="CONTEXT_ASSISTED" for r in audit)
+    changed=sum(r["before_class"]!=r["after_class"] for r in audit)
     summary.update(mature_coconut_unique=count[FRUITS[0]],young_coconut_unique=count[FRUITS[1]],
         coconut_flower_structures_unique=count[CLASSES[0]],
         uncertain_global_ids=len(refined)-sum(count.values()),
@@ -311,9 +317,11 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
         bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
-        adaptive_maturity_context=adaptive,bunch_consensus=consensus,force_bunch_majority=force_majority,
+        adaptive_maturity_context=adaptive,bunch_consensus=consensus and maturity_run is None,force_bunch_majority=force_majority and maturity_run is None,
+        maturity_evidence=maturity_run is not None,
         method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
-    if force_majority:summary["method_note"]+=" Majority-overridden labels retain original classifier probabilities and selected-class score; no calibrated confidence implied."
+    if maturity_run is not None:summary["method_note"]+=" Quality-weighted crop scores and relative size/flower evidence are experimental proxies; context overrides retain weighted probabilities. No physical size, depth, or bunch membership is verified."
+    if force_majority and maturity_run is None:summary["method_note"]+=" Majority-overridden labels retain original classifier probabilities and selected-class score; no calibrated confidence implied."
     tmp=out/"yield_summary_context.tmp"
     write(tmp,list(summary),[summary])
     tmp.replace(out/"yield_summary.csv")

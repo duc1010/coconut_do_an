@@ -226,6 +226,11 @@ def run_auto(args):
         from .global_reid_yield import read_csv
         color_audit={int(r["track_id"]):r for r in read_csv(run/"tracking"/"foreground_track_filter.csv",["track_id","decision"])}
     mapping, inventory, group_rows = [], [], []
+    maturity_audit=[]
+    if getattr(args,"maturity_evidence",False):
+        from .maturity_evidence import quality_index,quality_weighted_vote
+        from .global_reid_yield import read_csv
+        quality_index_rows=quality_index(read_csv(run/"crops"/"crop_quality.csv",["track_id","frame","quality_score","x1","y1","x2","y2"]))
     color_conflicts=0
     counts = {key: 0 for key in CLASSES}
     uncertain = 0
@@ -237,6 +242,10 @@ def run_auto(args):
             mapping.append({"local_track_id": tid, "global_id": gid,
                             "merged_track_count": len(group)})
         obs, label, status, p = global_vote(preds, members, args.min_crops, args.class_threshold)
+        if getattr(args,"maturity_evidence",False):
+            raw_p=p.copy();raw_label=label;raw_count=obs
+            obs,label,status,p,crop_audit=quality_weighted_vote(preds,members,quality_index_rows,args.min_crops,args.class_threshold)
+            maturity_audit.append(dict(global_id=gid,local_track_ids=members,raw_class=raw_label,raw_crop_count=raw_count,raw_probabilities=dict(zip(CLASSES,map(float,raw_p))),weighted_class=label,unique_crop_frames=obs,weighted_probabilities=dict(zip(CLASSES,map(float,p))),crops=crop_audit))
         if relaxed and status == "CONFIRMED" and float(np.max(p)) < .60:
             # Keep the winning label and retain an explicit low-score audit flag.
             status = "CONFIRMED_LOW_CONFIDENCE"
@@ -283,6 +292,8 @@ def run_auto(args):
     write_csv(out / 'duplicate_groups' / 'duplicate_group_index.csv',
               ['global_id', 'local_track_ids', 'num_tracks', 'representative_image'], group_rows)
     write_csv(out / 'global_id_mapping.csv', ['local_track_id', 'global_id', 'merged_track_count'], mapping)
+    if getattr(args,'maturity_evidence',False):
+        (out/'maturity_vote_audit.json').write_text(json.dumps(maturity_audit,indent=2),encoding='utf-8')
     write_csv(out / 'global_inventory.csv',
               ['global_id', 'local_track_ids', 'num_local_tracks', 'first_frame', 'last_frame',
                'num_crops', 'final_class', 'status', *PCOLS, 'class_confidence'], inventory)
@@ -331,6 +342,7 @@ def run_auto(args):
         'balanced_v4': balanced,
         'scene_consensus': scene_consensus,
         'repair_duplicate_overlap': duplicate_overlap is not None,
+        'maturity_evidence': getattr(args,'maturity_evidence',False),
         'classification_threshold': args.class_threshold,
         'classification_min_crops': args.min_crops,
         'manual_review_required': False,
@@ -372,6 +384,7 @@ def main():
     p.add_argument('--scene-consensus',action='store_true',help='Require background geometry for every identity merge')
     p.add_argument('--repair-duplicate-overlap',action='store_true')
     p.add_argument('--repair-sparse-overlap',action='store_true')
+    p.add_argument('--maturity-evidence',action='store_true')
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
     p.add_argument('--legacy-brown-filter', action='store_true', help='Historical profiles only')
