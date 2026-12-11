@@ -61,6 +61,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--scene-consensus",args)
         self.assertIn("--force-bunch-majority",args)
         self.assertIn("--repair-duplicate-overlap",args)
+        self.assertIn("--repair-sparse-overlap",args)
+        self.assertNotIn("--repair-sparse-overlap",old_args)
         self.assertNotIn("--repair-duplicate-overlap",old_args)
         self.assertNotIn("--force-bunch-majority",old_args)
         self.assertNotIn("--scene-consensus",old_args)

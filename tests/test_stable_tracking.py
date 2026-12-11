@@ -215,3 +215,28 @@ class V4Tests(unittest.TestCase):
         a=[row(fr,1,10) for fr in range(1,21)]
         b=[row(fr,2,10) for fr in range(1,21)]
         self.assertFalse(DuplicateOverlap({1:a,2:b})(1,2,1.))
+
+    def test_sparse_overlap_requires_motion_support(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        long=[row(fr,1,10) for fr in list(range(1,21))+list(range(31,51))]
+        short=[row(fr,2,14)|{"x2":26,"y1":14,"y2":26} for fr in range(20,30)]
+        tracks={1:long,2:short}
+        m={i:{"segment":0,"matrix":np.eye(3).tolist()} for i in range(1,51)}
+        self.assertFalse(DuplicateOverlap(tracks)(1,2,.98))
+        check=DuplicateOverlap(tracks,motion=m,sparse=True)
+        self.assertTrue(check(1,2,.98))
+        self.assertTrue(check.audit[1,2]["sparse_overlap_verified"])
+        self.assertFalse(DuplicateOverlap(tracks,sparse=True)(1,2,.98))
+        obs={t:{r["frame"] for r in seq} for t,seq in tracks.items()}
+        f={t:np.array([1.,0.]) for t in tracks}
+        means={t:np.array([0.,.9,.1]) for t in tracks}
+        d,p,*_=automatic_groups(f,obs,means,.75,lambda i,j:False,f,balanced=True,background=lambda a,b,l:False,duplicate_overlap=check)
+        self.assertEqual(len(d.member),1)
+
+    def test_sparse_overlap_rejects_diverging_short_track(self):
+        from scripts.pipeline.duplicate_tracklets import DuplicateOverlap
+        long=[row(fr,1,10) for fr in list(range(1,21))+list(range(31,51))]
+        short=[row(20,2,14)|{"x2":26,"y1":14,"y2":26}]
+        short += [row(fr,2,70) for fr in range(21,30)]
+        m={i:{"segment":0,"matrix":np.eye(3).tolist()} for i in range(1,51)}
+        self.assertFalse(DuplicateOverlap({1:long,2:short},motion=m,sparse=True)(1,2,.99))

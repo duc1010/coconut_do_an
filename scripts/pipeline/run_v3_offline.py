@@ -672,6 +672,7 @@ def arguments(argv=None):
     p.add_argument("--scene-consensus",action="store_true")
     p.add_argument("--force-bunch-majority",action="store_true")
     p.add_argument("--repair-duplicate-overlap",action="store_true")
+    p.add_argument("--repair-sparse-overlap",action="store_true")
     p.add_argument("--fast-runtime",action="store_true",help="Bounded asynchronous JPEG writes, cached crop metrics and CUDA batch backoff")
     p.add_argument("--strict-v4-filter",action="store_true")
     p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
@@ -802,7 +803,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--repair-duplicate-overlap"] if args.repair_duplicate_overlap else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--relaxed-reid"] if args.relaxed_reid else []),*(["--balanced-v4"] if args.balanced_v4 else []),*(["--scene-consensus"] if args.scene_consensus else []),*(["--repair-duplicate-overlap"] if args.repair_duplicate_overlap else []),*(["--repair-sparse-overlap"] if args.repair_sparse_overlap else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:
