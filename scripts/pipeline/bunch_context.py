@@ -277,12 +277,13 @@ def force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=False):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False,maturity_run=None,temporal_maturity=False):
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False,maturity_run=None,temporal_maturity=False,independent_size=False):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
     mapping={int(r["local_track_id"]):r["global_id"] for r in mapping_rows}
-    pairs=neighbor_pairs(observed,mapping)
+    # New size-only mode deliberately does not evaluate neighbor relations.
+    pairs={} if independent_size else neighbor_pairs(observed,mapping)
     if maturity_run is not None:
         from .maturity_evidence import context_refine,quality_index
         _,q=read(Path(maturity_run)/'crops'/'crop_quality.csv') if inventory else ([],[])
@@ -291,7 +292,12 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         if temporal_maturity:
             motion_file=Path(maturity_run)/"tracking"/"camera_motion.json"
             motion={int(k):v for k,v in json.loads(motion_file.read_text(encoding="utf-8")).items()} if motion_file.is_file() else {}
-        refined,audit,detail=context_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'],motion=motion)
+        if independent_size:
+            from .independent_size import independent_refine
+            refined,audit,detail=independent_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'])
+            (out/'independent_size_audit.json').write_text(json.dumps(detail,indent=2),encoding='utf-8')
+        else:
+            refined,audit,detail=context_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'],motion=motion)
         (out/'maturity_context_evidence.json').write_text(json.dumps(detail,indent=2),encoding='utf-8')
     elif force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=stable_broad)
     elif consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
@@ -320,11 +326,12 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         visible_fruit_inventory=count[FRUITS[0]]+count[FRUITS[1]],
         harvest_1_to_2_months_nominal_fruits=count[FRUITS[0]],
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
-        bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
-        adaptive_maturity_context=adaptive,bunch_consensus=consensus and maturity_run is None,force_bunch_majority=force_majority and maturity_run is None,
-        maturity_evidence=maturity_run is not None,temporal_maturity=temporal_maturity,
-        method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
-    if maturity_run is not None:summary["method_note"]+=" Quality-weighted crop scores and relative size/flower evidence are experimental proxies; context overrides retain weighted probabilities. No physical size, depth, or bunch membership is verified."
+        bunch_context_enabled=not independent_size,bunch_context_assisted_ids=0 if independent_size else changed,bunch_context_weight=context_weight,
+        adaptive_maturity_context=adaptive and not independent_size,bunch_consensus=consensus and maturity_run is None,force_bunch_majority=force_majority and maturity_run is None,
+        maturity_evidence=maturity_run is not None,temporal_maturity=temporal_maturity and not independent_size,
+        independent_size=independent_size,independent_size_assisted_ids=changed if independent_size else 0,
+        method_note=summary.get("method_note","")+(" Video-wide apparent size heuristic, not physical size or calibrated maturity; no neighbor or flower relation used." if independent_size else " Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches."))
+    if maturity_run is not None and not independent_size:summary["method_note"]+=" Quality-weighted crop scores and relative size/flower evidence are experimental proxies; context overrides retain weighted probabilities. No physical size, depth, or bunch membership is verified."
     if force_majority and maturity_run is None:summary["method_note"]+=" Majority-overridden labels retain original classifier probabilities and selected-class score; no calibrated confidence implied."
     tmp=out/"yield_summary_context.tmp"
     write(tmp,list(summary),[summary])
