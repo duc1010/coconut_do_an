@@ -56,3 +56,24 @@ class IndependentSizeTests(unittest.TestCase):
         result,audit,detail=independent_refine(items,obs,{1:"A",2:"B",3:"C"},quality_index(obs),600,600,exclude_nearby=True)
         self.assertEqual(result[0]["final_class"],"young_coconut")
         self.assertEqual(audit[0]["reason"],"SIZE_NEARBY_REFERENCES_EXCLUDED")
+
+    def test_bunch_first_corrects_minority_without_size_and_keeps_isolated(self):
+        items=[inv("A",.85,.15),inv("B",.2,.8),inv("C",.99,.01),inv("D",.98,.02)]
+        obs=[row(fr,1,80,x=300) for fr in range(1,9)]
+        for fr in range(20,28):
+            obs += [row(fr,2,70,x=120),row(fr,3,100,x=10),row(fr,4,100,x=210)]
+        result,audit,detail=independent_refine(items,obs,{1:"A",2:"B",3:"C",4:"D"},quality_index(obs),600,600,exclude_nearby=True,bunch_first=True)
+        self.assertEqual([r["final_class"] for r in result],["young_coconut","mature_coconut","mature_coconut","mature_coconut"])
+        self.assertEqual(audit[1]["reason"],"BUNCH_JOINT_CONSENSUS")
+        self.assertEqual(detail[1]["bunch_evidence"]["support_ids"],["C","D"])
+        self.assertFalse(detail[1]["size_rule_applied"])
+        self.assertEqual(result[1]["class_confidence"],.2)
+
+    def test_bunch_first_needs_joint_frames_not_chain(self):
+        items=[inv("A",.2,.8),inv("B",.99,.01),inv("C",.98,.02)]
+        obs=[row(fr,1,70,x=120) for fr in range(1,17)]
+        obs += [row(fr,2,100,x=10) for fr in range(1,9)]
+        obs += [row(fr,3,100,x=210) for fr in range(9,17)]
+        result,audit,detail=independent_refine(items,obs,{1:"A",2:"B",3:"C"},quality_index(obs),600,600,exclude_nearby=True,bunch_first=True)
+        self.assertEqual(result[0]["final_class"],"young_coconut")
+        self.assertIsNone(detail[0]["bunch_evidence"])
