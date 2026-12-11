@@ -63,6 +63,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--maturity-evidence",args)
         self.assertNotIn("--temporal-maturity",args)
         self.assertIn("--independent-size",args)
+        self.assertIn("--exclude-nearby-size-refs",args)
+        self.assertNotIn("--exclude-nearby-size-refs",old_args)
         self.assertNotIn("--independent-size",old_args)
         self.assertNotIn("--temporal-maturity",old_args)
         self.assertNotIn("--maturity-evidence",old_args)

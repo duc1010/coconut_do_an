@@ -35,3 +35,24 @@ class IndependentSizeTests(unittest.TestCase):
         result,audit,_=independent_refine(items,obs,{1:"A",2:"B",3:"C"},quality_index(obs),600,600)
         self.assertEqual(result,items)
         self.assertEqual(audit[0]["reason"],"SIZE_INSUFFICIENT_MATURE_REFERENCES")
+
+    def test_nearby_references_excluded_but_other_frames_allowed(self):
+        items=[inv("A",.85,.15),inv("B",.58,.42),inv("C",.99,.01),inv("D",.98,.02)]
+        obs=[row(fr,1,80,x=300) for fr in range(1,9)]
+        for fr in range(20,28):
+            obs += [row(fr,2,70,x=120),row(fr,3,100,x=10),row(fr,4,100,x=210)]
+        mapping={1:"A",2:"B",3:"C",4:"D"}
+        result,audit,detail=independent_refine(items,obs,mapping,quality_index(obs),600,600,exclude_nearby=True)
+        self.assertEqual([r["final_class"] for r in result],["young_coconut","mature_coconut","mature_coconut","mature_coconut"])
+        self.assertEqual(detail[1]["excluded_nearby_reference_ids"],["C","D"])
+        self.assertEqual(audit[1]["reason"],"SIZE_NEARBY_REFERENCES_EXCLUDED")
+        self.assertEqual(detail[0]["reference_ids"],["C","D"])
+        self.assertEqual(detail[0]["reference_proximity"][0]["shared_frames"],0)
+        self.assertIsNone(detail[1]["relative_size"])
+
+    def test_nearby_filter_does_not_vote_class(self):
+        items=[inv("A",.1,.9),inv("B",.99,.01),inv("C",.98,.02)]
+        obs=[r for fr in range(1,9) for r in (row(fr,1,70,x=120),row(fr,2,100,x=10),row(fr,3,100,x=210))]
+        result,audit,detail=independent_refine(items,obs,{1:"A",2:"B",3:"C"},quality_index(obs),600,600,exclude_nearby=True)
+        self.assertEqual(result[0]["final_class"],"young_coconut")
+        self.assertEqual(audit[0]["reason"],"SIZE_NEARBY_REFERENCES_EXCLUDED")
