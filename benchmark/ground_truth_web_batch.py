@@ -77,7 +77,7 @@ def get(session, path):
 def expected_profile(session):
     data = get(session, "/api/model-profile")
     p = data["profile"]
-    if (p["pipeline"]["revision"] != "v4-web-018"
+    if (p["pipeline"]["revision"] != "v4-web-019"
         or p["detection"]["model"] != "yolov8s_refined"
         or p["classification"]["model"] != "mobilenet_v2"
         or p["detection"]["image_size"] != 768

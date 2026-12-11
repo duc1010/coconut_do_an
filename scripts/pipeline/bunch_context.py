@@ -277,7 +277,7 @@ def force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=False):
     return list(result.values()),audit
 
 
-def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False,maturity_run=None):
+def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.45,adaptive=False,consensus=False,force_majority=False,stable_broad=False,maturity_run=None,temporal_maturity=False):
     out=Path(out)
     fields,inventory=read(out/"global_inventory.csv")
     _,mapping_rows=read(out/"global_id_mapping.csv")
@@ -287,7 +287,11 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         from .maturity_evidence import context_refine,quality_index
         _,q=read(Path(maturity_run)/'crops'/'crop_quality.csv') if inventory else ([],[])
         meta=json.loads((Path(maturity_run)/'video_metadata.json').read_text(encoding='utf-8'))
-        refined,audit,detail=context_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'])
+        motion=None
+        if temporal_maturity:
+            motion_file=Path(maturity_run)/"tracking"/"camera_motion.json"
+            motion={int(k):v for k,v in json.loads(motion_file.read_text(encoding="utf-8")).items()} if motion_file.is_file() else {}
+        refined,audit,detail=context_refine(inventory,observed,mapping,quality_index(q),meta['width'],meta['height'],motion=motion)
         (out/'maturity_context_evidence.json').write_text(json.dumps(detail,indent=2),encoding='utf-8')
     elif force_majority:refined,audit=force_bunch_majority(inventory,pairs,observed,mapping,stable_broad=stable_broad)
     elif consensus:refined,audit=bunch_consensus(inventory,pairs,observed,mapping)
@@ -318,7 +322,7 @@ def apply_context(out,observed,class_threshold=.60,min_crops=3,context_weight=.4
         harvest_3_to_4_months_nominal_fruits=count[FRUITS[1]],
         bunch_context_enabled=True,bunch_context_assisted_ids=changed,bunch_context_weight=context_weight,
         adaptive_maturity_context=adaptive,bunch_consensus=consensus and maturity_run is None,force_bunch_majority=force_majority and maturity_run is None,
-        maturity_evidence=maturity_run is not None,
+        maturity_evidence=maturity_run is not None,temporal_maturity=temporal_maturity,
         method_note=summary.get("method_note","")+" Contextual maturity scores are heuristic, not calibrated; candidate neighbors are not verified bunches.")
     if maturity_run is not None:summary["method_note"]+=" Quality-weighted crop scores and relative size/flower evidence are experimental proxies; context overrides retain weighted probabilities. No physical size, depth, or bunch membership is verified."
     if force_majority and maturity_run is None:summary["method_note"]+=" Majority-overridden labels retain original classifier probabilities and selected-class score; no calibrated confidence implied."

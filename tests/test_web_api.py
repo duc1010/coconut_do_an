@@ -61,6 +61,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("--scene-consensus",args)
         self.assertNotIn("--force-bunch-majority",args)
         self.assertIn("--maturity-evidence",args)
+        self.assertIn("--temporal-maturity",args)
+        self.assertNotIn("--temporal-maturity",old_args)
         self.assertNotIn("--maturity-evidence",old_args)
         self.assertIn("--repair-duplicate-overlap",args)
         self.assertIn("--repair-sparse-overlap",args)

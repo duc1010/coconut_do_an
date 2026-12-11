@@ -76,7 +76,51 @@ def quality_weighted_vote(preds,members,quality,min_crops,threshold):
     else:label,status=CLASSES[cls],"CONFIRMED"
     return len(frames),label,status,p,audit
 
-def context_refine(inventory,observed,mapping,quality,width,height):
+def temporal_size_comparisons(g,by_frame,by_gid,mature,motion):
+    """Compare distinct observed target/reference frames under bounded affine motion.
+    No assumed depth equivalence: reject long gaps, segment changes, excessive
+    scale/rotation, and geometrically distant or overlapping reference boxes.
+    """
+    from bisect import bisect_left,bisect_right
+    from .stable_tracking import project
+    references={}
+    for fr,frame in by_frame.items():
+        refs={h:b for h,b in frame.items() if h in mature and h!=g}
+        if len(refs)>=2:references[fr]=refs
+    ref_frames=sorted(references)
+    candidates=[]
+    for fr in sorted(by_gid[g]):
+        if g not in by_frame[fr] or fr not in motion:continue
+        for k in ref_frames[bisect_left(ref_frames,fr-45):bisect_right(ref_frames,fr+45)]:
+            if k==fr or k not in motion or motion[k]["segment"]!=motion[fr]["segment"]:continue
+            candidates.append((abs(k-fr),fr,k))
+    used_target=set();used_ref=set();samples=[]
+    for _,fr,k in sorted(candidates):
+        if fr in used_target or k in used_ref:continue
+        a=by_frame[fr][g]
+        try:
+            m=np.asarray(motion[k]["matrix"],float)@np.linalg.inv(np.asarray(motion[fr]["matrix"],float))
+            scale=math.sqrt(abs(float(np.linalg.det(m[:2,:2]))))
+            angle=abs(math.degrees(math.atan2(m[1,0],m[0,0])))
+            if not np.isfinite(m).all() or not .67<=scale<=1.5 or angle>15:continue
+            pa=project(a,fr,k,motion)
+            if pa is None or not np.isfinite(pa).all() or area(pa)<=0:continue
+        except (ValueError,np.linalg.LinAlgError,OverflowError):continue
+        refs={h:b for h,b in references[k].items()
+              if distance(pa,b)<=4.5*max(size(pa),size(b)) and geometry(pa,b)[2]<=.25}
+        if len(refs)<2:continue
+        # Require reference fruit to form a compact comparable-scale group.
+        pairs=[(i,j) for i,j in combinations(sorted(refs),2)
+               if geometry(refs[i],refs[j])[0]<=1.8 and geometry(refs[i],refs[j])[1]>=.65 and geometry(refs[i],refs[j])[2]<=.25]
+        if not pairs:continue
+        ids=sorted({h for pair in pairs for h in pair})
+        ratio=size(a)*scale/median(size(refs[h]) for h in ids)
+        samples.append(dict(target_frame=fr,reference_frame=k,relative_size=float(ratio),camera_scale=float(scale),rotation_degrees=float(angle),reference_ids=ids))
+        used_target.add(fr);used_ref.add(k)
+    return samples
+
+
+def context_refine(inventory,observed,mapping,quality,width,height,motion=None):
     original={r["global_id"]:dict(r) for r in inventory}
     result={g:dict(r) for g,r in original.items()}
     by_frame=defaultdict(dict)
@@ -108,10 +152,19 @@ def context_refine(inventory,observed,mapping,quality,width,height):
     young_candidates={};detail={}
     for g in sorted(eligible):
         comparisons=[];flower_checks=[];anchor_ids=set();flower_ids=set()
+        independent_flower=[];flower_distances=[];independent_flower_ids=set();temporal_samples=[]
         for fr in sorted(by_gid[g]):
             frame=by_frame[fr]
             if g not in frame:continue
             a=frame[g]
+            if motion is not None:
+                visible_flowers={h:b for h,b in frame.items() if h in flowers}
+                if visible_flowers:
+                    h,b=min(visible_flowers.items(),key=lambda z:geometry(a,z[1])[0])
+                    d,_,ov=geometry(a,b)
+                    close=d<=1.6 and ov<=.25 and gap(a,b)<=.75*max(size(a),size(b))
+                    independent_flower.append(bool(close));flower_distances.append(d)
+                    if close:independent_flower_ids.add(h)
             # Co-visible nearby mature references, not absolute pixel size.
             refs={h:b for h,b in frame.items() if h in mature and h!=g
                   and distance(a,b)<=3.*max(size(a),size(b)) and geometry(a,b)[2]<=.25}
@@ -126,11 +179,26 @@ def context_refine(inventory,observed,mapping,quality,width,height):
             if any(h in flowers for h in frame):
                 flower_checks.append(bool(local_flowers))
                 flower_ids.update(local_flowers)
+        direct_count=len(comparisons)
+        if motion is not None and direct_count<5:
+            temporal_samples=temporal_size_comparisons(g,by_frame,by_gid,mature,motion)
+            if len(temporal_samples)>=5:
+                comparisons=[(r["target_frame"],r["relative_size"]) for r in temporal_samples]
+                anchor_ids={h for r in temporal_samples for h in r["reference_ids"]}
         ratios=[v for _,v in comparisons]
         med=median(ratios) if ratios else None
         mad=median(abs(v-med) for v in ratios) if ratios else None
         small=stable([v<=.65 for v in ratios]) and med<=.65 and mad<=.12 if ratios else False
         flower_near=stable(flower_checks)
+        flower_mad=None
+        if motion is not None:
+            if flower_distances:
+                center=median(flower_distances)
+                flower_mad=median(abs(v-center) for v in flower_distances)
+            independent_near=stable(independent_flower) and flower_mad is not None and flower_mad<=.25
+            # Independent flower evidence is evaluated even without mature refs.
+            flower_near=flower_near or independent_near
+            if independent_near:flower_ids.update(independent_flower_ids)
         enough=small and flower_near and float(original[g]["prob_"+YOUNG])>=.10
         if enough:young_candidates[g]=True
         detail[g]=dict(global_id=g,relative_size_median=med,relative_size_mad=mad,
@@ -138,6 +206,11 @@ def context_refine(inventory,observed,mapping,quality,width,height):
             flower_comparison_frames=len(flower_checks),flower_near_fraction=sum(flower_checks)/len(flower_checks) if flower_checks else None,
             mature_reference_ids=sorted(anchor_ids),flower_ids=sorted(flower_ids),
             young_context_supported=bool(enough),size_separated=bool(small))
+        if motion is not None:detail[g].update(direct_size_frames=direct_count,temporal_size_frames=len(temporal_samples),
+            temporal_size_samples=temporal_samples,independent_flower_frames=len(independent_flower),
+            independent_flower_near_fraction=sum(independent_flower)/len(independent_flower) if independent_flower else None,
+            independent_flower_distance_mad=flower_mad,independent_flower_supported=bool(independent_near),
+            independent_flower_ids=sorted(independent_flower_ids),size_source="temporal" if direct_count<5 and len(temporal_samples)>=5 else "direct")
     # Bunch candidate: similar scale, compact geometry and stable joint
     # actual observations. Never let a size-separated/flower-supported
     # candidate be outvoted merely because it is on the same tree.
@@ -167,7 +240,8 @@ def context_refine(inventory,observed,mapping,quality,width,height):
                     and not detail[h]["size_separated"] and edge(g,h))
                 counts=Counter(original[h]["final_class"] for h in [g,*neighbors])
                 proposed,n=counts.most_common(1)[0]
-                if n*2<=len(neighbors)+1:reason="BUNCH_TIE_PRESERVED"
+                if motion is not None and not neighbors:reason="MATURITY_EVIDENCE_INSUFFICIENT"
+                elif n*2<=len(neighbors)+1:reason="BUNCH_TIE_PRESERVED"
                 elif proposed==current:reason="BUNCH_MAJORITY_AGREES"
                 else:
                     anchors=[h for h in neighbors if original[h]["final_class"]==proposed]
