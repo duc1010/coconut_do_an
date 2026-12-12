@@ -2,7 +2,7 @@
 
 Capstone project: Multi-Stage Deep Learning Framework for Coconut Palm Detection and Yield Estimation from UAV Imagery.
 
-The official product is **V4, profile v4-web-009**, on the main branch. It processes recorded MP4 video and estimates distinct visible coconut fruits and flower structures. It is not a validated biological-yield forecasting system.
+The official product is **V4, profile v4-web-010**, on the main branch. It processes recorded MP4 video and estimates distinct visible coconut fruits and flower structures. It is not a validated biological-yield forecasting system.
 
 | Component | Final configuration |
 |---|---|
@@ -12,6 +12,8 @@ The official product is **V4, profile v4-web-009**, on the main branch. It proce
 | Global Re-ID | 512-dimensional classifier embedding, appearance and deep thresholds 0.75 (experimental) |
 | Deployment | React/Vite, FastAPI, PostgreSQL, single GPU worker, Prometheus, Grafana |
 | Precision | FP32 default; detector FP16 benchmark is optional |
+
+Brown coconut detections/tracks are no longer rejected solely for brown color, and final classification is not overridden by the historical brown-color conflict rule. Other foreground checks remain active. Historical v4-web-003 through 009 profiles retain their original color filtering for reproducibility. Results from earlier revisions must not be attributed to 010 without retesting.
 
 ## 1. Prerequisites and checkpoints
 

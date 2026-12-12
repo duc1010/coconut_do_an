@@ -1,6 +1,6 @@
 # Research source and reproducibility
 
-The application on main is V4 (v4-web-009). Research snapshots below are isolated from the deployed Python import paths; never add their src folders to the application's PYTHONPATH.
+The application on main is V4 (v4-web-010). Research snapshots below are isolated from the deployed Python import paths; never add their src folders to the application's PYTHONPATH.
 
 | Directory | Original source commit | Scope |
 |---|---|---|

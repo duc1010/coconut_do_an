@@ -50,6 +50,10 @@ class WebTests(unittest.TestCase):
         self.assertEqual(profile["profile"]["classification"]["model"],"mobilenet_v2")
         self.assertIn("--stable-v4",args)
         self.assertIn("--strict-v4-filter",args)
+        self.assertNotIn("--legacy-brown-filter",args)
+        old_profile={**frozen["profile"],"pipeline":{**frozen["profile"]["pipeline"],"revision":"v4-web-009"}}
+        old_args=p.worker_arguments(old_profile,p.job_folder(j["id"]),j["id"],"cpu")
+        self.assertIn("--legacy-brown-filter",old_args)
         self.assertIn("--scene-reid",args)
         self.assertIn("--closeup-filter",args)
         self.assertEqual(args[args.index("--deep-similarity")+1],"0.75")

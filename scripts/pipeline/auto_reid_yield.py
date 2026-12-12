@@ -200,7 +200,7 @@ def run_auto(args):
     make_html(blocked, out / 'uncertain_pairs' / 'TOP_NOT_MERGED.html',
               'Cac cap giong nhau nhung khong duoc gop')
     color_audit={}
-    if getattr(args,"strict_v4_filter",False):
+    if getattr(args,"legacy_brown_filter",False):
         from scripts.pipeline.foreground_filter import young_color_conflict
         from .global_reid_yield import read_csv
         color_audit={int(r["track_id"]):r for r in read_csv(run/"tracking"/"foreground_track_filter.csv",["track_id","decision"])}
@@ -339,6 +339,7 @@ def main():
     p.add_argument('--stable-v4', action='store_true')
     p.add_argument('--cls-model', choices=['resnet101','mobilenet_v2'], default='resnet101')
     p.add_argument('--strict-v4-filter', action='store_true')
+    p.add_argument('--legacy-brown-filter', action='store_true', help='Historical profiles only')
     p.add_argument('--scene-reid', action='store_true')
     p.add_argument('--deep-similarity', type=float, default=.82)
     a = p.parse_args()

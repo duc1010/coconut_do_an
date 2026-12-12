@@ -11,7 +11,8 @@ class ForegroundTests(unittest.TestCase):
     def test_brown_green_geometry(self):
         b=box_evidence(image(15,180,140),(20,20,60,60))
         g=box_evidence(image(55,180,150),(20,20,60,60))
-        self.assertEqual(reject_detection(b),"BROWN_DOMINANT")
+        self.assertEqual(reject_detection(b),"")
+        self.assertEqual(reject_detection(b,legacy_brown_filter=True),"BROWN_DOMINANT")
         self.assertEqual(reject_detection(g),"")
         self.assertEqual(reject_detection(box_evidence(image(55,180,150),(1,1,95,95))),"OVERSIZED_BOX")
         self.assertEqual(reject_detection(box_evidence(image(55,180,150),(1,1,90,10))),"EXTREME_ASPECT")
@@ -26,7 +27,9 @@ class ForegroundTests(unittest.TestCase):
         rows=[dict(track_id=1,frame=i) for i in range(1,5)]
         e=dict(brown=.5,green=.1,ground_like=False)
         out=summarize_tracks(rows,{(i,1):e for i in range(1,5)})
-        self.assertEqual(out[1]["decision"],"REJECT_BROWN_TRACK")
+        self.assertEqual(out[1]["decision"],"KEEP")
+        legacy=summarize_tracks(rows,{(i,1):e for i in range(1,5)},legacy_brown_filter=True)
+        self.assertEqual(legacy[1]["decision"],"REJECT_BROWN_TRACK")
         e=dict(brown=.3,green=.1,ground_like=False)
         out=summarize_tracks(rows,{(i,1):e for i in range(1,5)})
         self.assertEqual(out[1]["decision"],"KEEP")
@@ -70,15 +73,16 @@ class ForegroundTests(unittest.TestCase):
             detector=Mock()
             detector.predict.side_effect=lambda **kw:[SimpleNamespace(boxes=[candidate([10,10,35,35],.8),candidate([65,10,90,35],.9)]) for _ in kw["source"]]
             tracker=Mock()
-            tracker.update.side_effect=[[dict(track_id=1,bbox=[10,10,35,35],predicted=False,missed_frames=0,confirmed=i>=3)] for i in range(1,5)]
+            tracker.update.side_effect=[[dict(track_id=tid,bbox=box,predicted=False,missed_frames=0,confirmed=i>=3) for tid,box in [(1,[10,10,35,35]),(2,[65,10,90,35])]] for i in range(1,5)]
             args=SimpleNamespace(stable_v4=True,strict_v4_filter=True,scope=full_frame_scope(),scope_mode="automatic_full_frame",detect_batch=2)
             observed=v3.track_frames(root,frames,dict(width=100,height=100),detector,tracker,dict(imgsz=768,conf=.35,iou=.4,class_id=0),args,"cpu")
-            self.assertEqual([r["frame"] for r in observed],[1,2,3,4])
-            self.assertEqual(len(v3.read_csv(root/"tracking"/"accepted_detections.csv")),4)
+            self.assertEqual(sorted((int(r["frame"]),int(r["track_id"])) for r in observed),[(i,t) for i in range(1,5) for t in (1,2)])
+            self.assertEqual(len(v3.read_csv(root/"tracking"/"accepted_detections.csv")),8)
             self.assertEqual(len(v3.read_csv(root/"tracking"/"detections.csv")),8)
             reasons=[r["decision"] for r in v3.read_csv(root/"tracking"/"foreground_detection_audit.csv")]
-            self.assertEqual(reasons.count("BROWN_DOMINANT"),4)
-            self.assertTrue(all(len(call.args[0])==1 for call in tracker.update.call_args_list))
+            self.assertEqual(reasons.count("BROWN_DOMINANT"),0)
+            self.assertEqual(reasons.count("ACCEPTED"),8)
+            self.assertTrue(all(len(call.args[0])==2 for call in tracker.update.call_args_list))
 
     def test_closeup_filter_scale_blur(self):
         from scripts.pipeline.foreground_filter import foreground_anchor,reject_distant

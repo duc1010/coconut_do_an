@@ -35,3 +35,6 @@ Both Re-ID thresholds stay .75. Reject proposals before tracking if short edge a
 
 ## v4-web-009 — final selected model profile
 YOLOv8s Refined and MobileNetV2, both 768 × 768. Global Re-ID uses 512-dimensional classifier features and retains the 0.75 appearance/deep gates. Earlier sections document historical development behavior only. See [final evidence and occlusion limitation](REVIEW3_MEASURED_RESULTS.md) for report-facing specifications. Final-model quantitative results remain pending.
+
+## v4-web-010 — retain naturally brown coconuts
+New default jobs no longer reject brown-dominant detections or brown tracks, and do not override the classifier vote with COLOR_CONFLICT based on brown/weak-green evidence. HSV measurements remain in audit logs. Other foreground, ground-context, geometry, close-up, confidence, tracking and Re-ID gates remain unchanged. Historical profiles 003–009 explicitly opt into the old brown rules for reproducibility. Model weights and input sizes are unchanged. Retest brown fruit clips and negative/background clips; earlier measured results belong to 009, not 010.

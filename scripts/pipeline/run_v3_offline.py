@@ -169,6 +169,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
     strict=getattr(args,"strict_v4_filter",False)
     scene_reid=getattr(args,"scene_reid",False)
     closeup_filter=getattr(args,"closeup_filter",False)
+    legacy_brown_filter=getattr(args,"legacy_brown_filter",False)
     if strict:
         from scripts.pipeline.foreground_filter import box_evidence,reject_detection,summarize_tracks,can_recover,COLOR_FIELDS,foreground_anchor,reject_distant
         evidence_by_track={}
@@ -230,14 +231,14 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
                 if strict:
                     evidence_frame={rect:box_evidence(img,rect,int(cfg["imgsz"])) for rect,conf in candidates}
                     if closeup_filter:
-                        anchor=foreground_anchor([(evidence_frame[rect],conf) for rect,conf in candidates if inside_scope(rect,region,w,h)],float(cfg["conf"]))
+                        anchor=foreground_anchor([(evidence_frame[rect],conf) for rect,conf in candidates if inside_scope(rect,region,w,h)],float(cfg["conf"]),legacy_brown_filter=legacy_brown_filter)
                 for rect,conf in candidates:
                     a,b,c,d=rect
                     reason="OUTSIDE_TARGET" if not inside_scope(rect,region,w,h) else "TINY_BOX" if min(c-a,d-b)<8 else ""
                     if strict:
                         e=evidence_frame[rect]
                         e["foreground_anchor_edge"]=anchor
-                        if not reason:reason=reject_detection(e,graphics=scene_reid)
+                        if not reason:reason=reject_detection(e,graphics=scene_reid,legacy_brown_filter=legacy_brown_filter)
                         if not reason and closeup_filter:reason=reject_distant(e,anchor)
                         if not reason and conf<float(cfg["conf"]) and not can_recover(rect,int(r["frame"]),anchors,motion.records):
                             reason="LOW_CONF_NO_TRACK_SUPPORT"
@@ -313,7 +314,7 @@ def track_frames(run, frames, meta, detector, tracker, cfg, args, device):
         write_csv(directory/"tracks_raw.csv",TRACK,observed)
         observed,audit=filter_tracks(observed,confidence_by_track)
         if strict:
-            color_audit=summarize_tracks(observed,evidence_by_track)
+            color_audit=summarize_tracks(observed,evidence_by_track,legacy_brown_filter=legacy_brown_filter)
             for tid,entry in color_audit.items():
                 entry["high_confidence_hits"]=high_hits[tid]
                 if high_hits[tid]<3 and entry["decision"]=="KEEP":entry["decision"]="REJECT_INSUFFICIENT_STRONG_HITS"
@@ -634,6 +635,7 @@ def arguments(argv=None):
     p.add_argument("--video",required=True)
     p.add_argument("--stable-v4",action="store_true")
     p.add_argument("--strict-v4-filter",action="store_true")
+    p.add_argument("--legacy-brown-filter",action="store_true",help="Historical profiles only: reject brown detections/tracks and brown young-color conflicts")
     p.add_argument("--scene-reid",action="store_true")
     p.add_argument("--closeup-filter",action="store_true")
     p.add_argument("--target-scope",help="Job snapshot JSON with target_scope keyframes")
@@ -685,6 +687,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     args=arguments(argv)
+    if args.legacy_brown_filter and not args.strict_v4_filter:raise ValueError("Legacy brown filtering requires foreground filtering")
     if args.closeup_filter and not args.strict_v4_filter:raise ValueError("Close-up filtering requires foreground filtering")
     if args.scene_reid and not args.strict_v4_filter:raise ValueError("Scene Re-ID requires foreground filtering")
     if args.strict_v4_filter and not args.stable_v4:raise ValueError("Foreground filtering requires V4")
@@ -758,7 +761,7 @@ def main(argv=None):
                 "--min-crops",args.min_crops))
             stage("global_reid",lambda:module("scripts.pipeline.auto_reid_yield","--run",run,"--output",final,
                 "--min-similarity",args.min_similarity,"--deep-similarity",args.deep_similarity,"--min-crops",args.min_crops,
-                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
+                "--class-threshold",args.class_threshold,"--cls-model",args.cls_model,"--max-embed-crops",min(12,args.max_crops_per_track),*(["--stable-v4"] if args.stable_v4 else []),*(["--strict-v4-filter"] if args.strict_v4_filter else []),*(["--legacy-brown-filter"] if args.legacy_brown_filter else []),*(["--scene-reid"] if args.scene_reid else [])))
         else:
             empty_result(final,run,frames,observed,args)
         if args.stable_v4:

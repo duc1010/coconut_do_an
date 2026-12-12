@@ -1,6 +1,6 @@
 # CoconutVision — local deployment
 
-Official main release V4 (v4-web-009). YOLOv8s Refined and MobileNetV2 both use 768 × 768 inputs; appearance/deep Re-ID gates 0.75, Bunch Context disabled by default. MP4 only. Trusted local single-user scope. See docs/V4_MODEL_SWITCH.md.
+Official main release V4 (v4-web-010). Brown-only rejection and brown-color classification override are disabled for new jobs. YOLOv8s Refined and MobileNetV2 both use 768 × 768 inputs; appearance/deep Re-ID gates 0.75, Bunch Context disabled by default. MP4 only. Trusted local single-user scope. See docs/V4_MODEL_SWITCH.md.
 
 ## Native Windows, existing working AI .venv
 Keep models/detection/yolov8s_refined_best.pt and models/classification/mobilenet_v2_best.pth. Node.js 22 and FFmpeg on PATH recommended. Three terminals:
